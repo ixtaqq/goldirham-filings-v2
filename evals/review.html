@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check the release questions</title>
+<style>
+:root{color-scheme:light dark;--desk:#e4eaee;--sheet:#fff;--ink:#17202b;--soft:#465463;--line:#aab7c2;--blue:#1a489f;--marker:#ffe24f;--on-marker:#17202b;--good:#1d6b35;--bad:#a5281b}
+@media (prefers-color-scheme:dark){:root{--desk:#12181f;--sheet:#1b232c;--ink:#e8edf1;--soft:#a9b6c2;--line:#445261;--blue:#93b7ff;--marker:#ffe24f;--good:#7fd497;--bad:#ff9d90}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--desk);color:var(--ink);font:400 1.0625rem/1.55 system-ui,sans-serif}
+h1,h2,p{margin:0;text-wrap:pretty}
+main,header>div{max-width:52rem;margin:0 auto;padding:0 1rem}
+header{position:sticky;top:0;z-index:1;background:var(--sheet);border-bottom:1px solid var(--line);padding:.75rem 0}
+header>div{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;align-items:center}
+h1{font-size:1.25rem;letter-spacing:-.01em;margin-right:auto}
+label{color:var(--soft);font-size:.9375rem}
+input,textarea,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:6px;background:var(--sheet);padding:.5rem .75rem}
+input[type=text]{width:11rem;margin-left:.375rem}
+input[type=checkbox]{width:1.125rem;height:1.125rem;vertical-align:-.1875rem}
+textarea{display:block;width:100%;margin:.5rem 0}
+button{min-height:44px;cursor:pointer;font-weight:600}
+button.main{background:var(--blue);border-color:var(--blue);color:var(--sheet)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.intro{padding:1.5rem 0 .5rem;color:var(--soft);max-width:66ch}
+article{background:var(--sheet);border-radius:8px;padding:1.25rem;margin:1rem 0;scroll-margin-top:9rem}
+article h2{font-size:1.1875rem;line-height:1.35}
+.kind{color:var(--soft);font-size:.9375rem}
+.answer{margin:.625rem 0 1rem}
+figure{margin:0 0 1rem;border-top:1px solid var(--line);padding-top:.75rem}
+figcaption{font-size:.9375rem;color:var(--soft);margin-bottom:.375rem}
+a{color:var(--blue)}
+blockquote{margin:0;font-size:1rem;color:var(--soft);white-space:pre-line;overflow-wrap:anywhere}
+mark{background:var(--marker);color:var(--on-marker);padding:0 .1em}
+.table{font-size:.9375rem}
+.table .row{color:var(--ink);font-weight:600;margin-top:.375rem}
+.do{display:flex;flex-wrap:wrap;gap:.625rem;align-items:center}
+.state{font-weight:600}.state.good{color:var(--good)}.state.bad{color:var(--bad)}
+.error{color:var(--bad)}
+[hidden]{display:none!important}
+</style>
+<header><div>
+  <h1 id="count" aria-live="polite"></h1>
+  <label>Your name <input type="text" id="name" autocomplete="name"></label>
+  <label><input type="checkbox" id="left"> Only what's left</label>
+</div></header>
+<main>
+  <p class="intro">These questions test the product once, before release. For each one, check that the marked words or figure really answer the question, and that the expected answer matches. Open the filing whenever you're unsure. Every choice is saved right away, so you can stop and come back.</p>
+  <div id="list"></div>
+  <p class="intro" id="done" hidden>Nothing left to check.</p>
+</main>
+<script>
+const rows = /*DATA*/[];
+const KIND = {figure:"Figure", lookup:"Fact in the text", risk:"Risk", comparison:"Two filings compared", "cross-company":"Several companies", unanswerable:"No answer exists"};
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const store = { get: k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+function marked(text, number) {
+  const at = text.search(new RegExp("(?<![\\d,.])" + number.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\d,.])"));
+  return at < 0 ? [text] : [text.slice(0, at), el("mark", {textContent: number}), text.slice(at + number.length)];
+}
+function source(s) {
+  const cap = el("figcaption", {}, s.where + ". ");
+  if (s.missing) return el("figure", {}, cap, el("p", {className: "error", textContent: "These words weren't found in the stored filing."}));
+  cap.append(el("a", {href: s.url, target: "_blank", rel: "noreferrer", textContent: "Open the filing at SEC"}));
+  if (s.line) return el("figure", {}, cap, el("blockquote", {className: "table"},
+    ...s.head.map(h => el("p", {textContent: h})), el("p", {className: "row"}, ...marked(s.line, s.number))));
+  return el("figure", {}, cap, el("blockquote", {}, "… " + s.before.trimStart(), el("mark", {textContent: s.quote}), s.after.trimEnd() + " …"),
+    ...(s.also.length ? [el("p", {className: "kind", textContent: "The filing says the same under: " + s.also.join("; ") + "."})] : []));
+}
+function card(row) {
+  const none = row.type === "unanswerable";
+  const state = el("span"), error = el("p", {className: "error", role: "alert"});
+  const note = el("textarea", {rows: 2, value: row.problem || "", placeholder: "What is wrong?"});
+  note.setAttribute("aria-label", "What is wrong?");
+  const why = el("div", {hidden: true}, note, el("button", {type: "button", textContent: "Save the problem", onclick: () => save("problem")}));
+  const right = el("button", {type: "button", className: "main", textContent: "Correct", onclick: () => save("correct")});
+  const wrong = el("button", {type: "button", textContent: "Something's wrong", onclick: () => { why.hidden = !why.hidden; if (!why.hidden) note.focus(); }});
+  const undo = el("button", {type: "button", textContent: "Undo", onclick: () => save("clear")});
+  const box = el("article", {id: row.id},
+    el("p", {className: "kind", textContent: KIND[row.type]}), el("h2", {textContent: row.question}),
+    el("p", {className: "answer", textContent: none ? "Expected: the product says it can't answer. " + row.notes : "Expected answer: " + row.answer}),
+    ...row.sources.map(source), el("div", {className: "do"}, right, wrong, undo, state), why, error);
+  function draw() {
+    const decided = row.checked_by || row.problem;
+    right.hidden = wrong.hidden = !!decided; undo.hidden = !decided;
+    state.className = "state " + (row.checked_by ? "good" : "bad");
+    state.textContent = row.checked_by ? `Checked by ${row.checked_by}, ${row.checked_at}` : row.problem ? "Problem: " + row.problem : "";
+  }
+  async function save(verdict) {
+    error.textContent = "";
+    if (verdict === "correct" && !$("name").value.trim()) { error.textContent = "Enter your name at the top first."; $("name").focus(); return; }
+    try {
+      const r = await fetch("/mark", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: row.id, verdict, name: $("name").value, note: note.value})});
+      const got = await r.json();
+      if (!r.ok) throw new Error(got.error);
+      Object.assign(row, got); why.hidden = true; draw(); total();
+      if (verdict !== "clear") { const next = rows.find(x => !x.checked_by && !x.problem && rows.indexOf(x) > rows.indexOf(row)); if (next) $(next.id).scrollIntoView({block: "start"}); }
+    } catch (e) { error.textContent = e instanceof TypeError ? "Not saved. The review program has stopped, so start it again and reload this page." : "Not saved. " + e.message; }
+  }
+  draw();
+  return box;
+}
+function total() {
+  const ok = rows.filter(r => r.checked_by).length, bad = rows.filter(r => r.problem).length;
+  $("count").textContent = `${ok} of ${rows.length} checked` + (bad ? `, ${bad} with a problem` : "");
+  for (const r of rows) $(r.id).hidden = $("left").checked && !!(r.checked_by || r.problem);
+  $("done").hidden = ok + bad < rows.length;
+}
+$("name").value = store.get("name");
+$("name").oninput = () => store.set("name", $("name").value);
+$("left").onchange = total;
+$("list").append(...rows.map(card));
+total();
+</script>
+</html>

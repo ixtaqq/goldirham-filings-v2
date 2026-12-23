@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 
 from filings import evaluate as ev
+from filings import review
 from filings.ai.catalogue import fetch_catalogue, problems
 from filings.ai.gateway import Gateway
 from filings.answer import AnswerResult, answer
@@ -51,7 +52,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser("examples", help="write the saved example answers")
     commands.add_parser("purge", help="delete saved questions older than 30 days")
     test = commands.add_parser("eval", help="measure retrieval or answers")
-    test.add_argument("kind", choices=["retrieval", "run", "judge", "score"])
+    test.add_argument("kind", choices=["retrieval", "run", "judge", "score", "check", "review"])
     test.add_argument("--questions", type=Path, default=Path("evals/dev-v1.jsonl"))
     test.add_argument("--model", help="the one model to test, as provider:id")
     test.add_argument("--name", default="", help="names the saved run")
@@ -222,6 +223,17 @@ def purge(conn: Conn) -> str:
 
 def _eval(conn: Conn, config: Settings, args: argparse.Namespace) -> int:
     questions = ev.load_questions(args.questions)
+    if args.kind == "review":
+        review.serve(conn, args.questions)
+        return 0
+    if args.kind == "check":
+        wrong = ev.check_sources(conn, questions)
+        print("\n".join(wrong) or f"All sources of {len(questions)} questions are in the filings.")
+        return 1 if wrong else 0
+    waiting = sum(q.checked_by is None for q in questions)
+    if waiting and args.questions.stem.startswith("heldout"):
+        raise FilingsError(f"The owner still has to check {waiting} of these questions. They are"
+                           " run once, at release, so they can't be tried out before.")  # fmt: skip
     gateway = Gateway(conn, config)
     if args.kind == "retrieval":
         embedder = QueryEmbedder(conn, gateway, "eval")

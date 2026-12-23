@@ -77,6 +77,12 @@ PGlite is Postgres inside Node, so tests need no Docker or installation. It serv
 
 It is due to be withdrawn on 2027-01-07.
 
+## 2026-12-23: The release questions are locked until the owner has checked them
+
+A held-out set is only worth something if nobody tries it out first. `eval run` and `eval retrieval` refuse a `heldout` file while any question is unchecked.
+
+The same statement often appears in two or three sections of one filing. The scorer used to accept only the one we had written down, which would have counted correct quotes as wrong. It now accepts any of the places listed under `also`. This was changed before the set was ever run, and scores on the older questions stay the same.
+
 ## Not decided yet
 
 - **The model ladder.** `nemotron-3.5-super-vl` is first because it was fast and never busy in 48 trial requests. That isn't enough. Each model still needs the 20-question qualification run.

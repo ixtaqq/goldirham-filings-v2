@@ -19,6 +19,7 @@ from filings.ai.gateway import Gateway
 from filings.answer import AnswerResult, answer, strict_expand
 from filings.db import Conn
 from filings.errors import QuotaSpent
+from filings.facts import length_of
 from filings.resolve import Scope, resolve
 from filings.search import Passage, QueryVector, load_filings, search
 from filings.verify import find_quote
@@ -27,10 +28,19 @@ EVALS = Path("evals")
 TOLERANCE = 0.02
 
 
-class GoldSpan(BaseModel):
+class Place(BaseModel):
     accession: str
     section: str
     quote: str
+
+
+class GoldSpan(Place):
+    # The same statement elsewhere in the same filing. Quoting any one of them is right.
+    also: list[Place] = Field(default_factory=list)
+
+    @property
+    def places(self) -> list[Place]:
+        return [self, *self.also]
 
 
 class GoldFact(BaseModel):
@@ -68,7 +78,7 @@ class Span:
     end: int
 
 
-def locate(conn: Conn, spans: Sequence[GoldSpan]) -> list[Span]:
+def locate(conn: Conn, spans: Sequence[Place]) -> list[Span]:
     """Find accepted quotes in the stored text again, since offsets change with the parser."""
     found = []
     for gold in spans:
@@ -80,6 +90,26 @@ def locate(conn: Conn, spans: Sequence[GoldSpan]) -> list[Span]:
         if at:
             found.append(Span(gold.accession, gold.section, *at))
     return found
+
+
+def check_sources(conn: Conn, questions: Iterable[Question]) -> list[str]:
+    """Every accepted quote and figure that isn't in the loaded filings, in words."""
+    problems = []
+    for question in questions:
+        for place in [p for g in question.gold_spans for p in g.places]:
+            if not locate(conn, [place]):
+                problems.append(f"{question.id}: quote not in {place.accession}, {place.section}")
+        for fact in question.gold_facts:
+            held = conn.execute(
+                "SELECT period_start, period_end FROM facts JOIN companies USING (cik)"
+                " WHERE ticker = %s AND period_end = %s AND value = %s",
+                (fact.ticker, fact.period_end, Decimal(fact.value)),
+            ).fetchall()
+            if fact.length not in {length_of((b - a).days + 1 if a else None) for a, b in held}:
+                problems.append(f"{question.id}: {fact.value} isn't reported for that period")
+        if question.answerable and not (question.gold_spans or question.gold_facts):
+            problems.append(f"{question.id}: answerable, but names no source")
+    return problems
 
 
 def covers(passage: Passage, span: Span) -> bool:
@@ -116,14 +146,17 @@ def score_retrieval(
     filings = load_filings(conn)
     rows = []
     for question in questions:
-        spans = locate(conn, question.gold_spans)
-        if not question.answerable or not spans:
+        wanted = [found for g in question.gold_spans if (found := locate(conn, g.places))]
+        if not question.answerable or not wanted:
             continue
         scope = resolve(question.question, filings)
         passages = find(question.question, scope) if scope.filings else []
-        hits = [any(covers(p, s) for p in passages[:10]) for s in spans]
-        near = [any(covers(p, s) for p in passages[:8]) for s in spans]
-        first = next((n for n, p in enumerate(passages, 1) if any(covers(p, s) for s in spans)), 0)
+        ranks = [
+            next((n for n, p in enumerate(passages, 1) if any(covers(p, s) for s in places)), 0)
+            for places in wanted
+        ]
+        hits, near = [0 < n <= 10 for n in ranks], [0 < n <= 8 for n in ranks]
+        first = min((n for n in ranks if n), default=0)
         rows.append(RetrievalRow(
             id=question.id, type=question.type, recall_at_10=mean(hits), recall_at_8=mean(near),
             reciprocal_rank=1 / first if first else 0.0, scope=scope.label if scope.filings else "",
@@ -229,7 +262,7 @@ class AnswerScore(BaseModel):
 
 
 def score_answers(conn: Conn, rows: Sequence[RunRow], questions: Sequence[Question]) -> AnswerScore:
-    gold = {q.id: locate(conn, q.gold_spans) for q in questions}
+    gold = {q.id: locate(conn, [p for g in q.gold_spans for p in g.places]) for q in questions}
     answered = [r for r in rows if r.result.claims]
     quotes = [
         (row.id, quote)

@@ -4,12 +4,26 @@
 | --- | --- |
 | `dev-v1.jsonl` | 68 questions from v1. Use these for tuning |
 | `seen-v1-heldout.jsonl` | v1's 25 test questions. Already seen, so only for reference |
+| `heldout-v2.jsonl` | The 60 release questions. Run once, at release, and never tuned on |
+| `review.html` | The page where the owner checks them |
 | `split-v1.json` | How v1 split its questions |
 | `baseline.json` | Search scores that CI must not fall more than 2 points below |
 | `published.json` | What the Accuracy page shows |
 | `examples.json` | Questions behind the saved answers on the first page |
 | `fixtures/` | Text of 11 real filings, their figures from SEC, and v1's stored vectors |
 
-A `figure` question lists `gold_facts`: the company, value, last day of the period, and length (`quarter`, `year` and so on). `filings eval score` names every answer that doesn't rest on all of them, and says how many it checked in `figures_checked`. The 93 questions from the first version have no figure key, so they can't measure wrong figures. The new release questions must.
+A `figure` question lists `gold_facts`: the company, value, last day of the period, and length (`quarter`, `year` and so on). `filings eval score` names every answer that doesn't rest on all of them, and says how many it checked in `figures_checked`. The 93 questions from the first version have no figure key, so they can't measure wrong figures. The 16 figure questions in the release set do.
 
-`checked_by` and `checked_at` may only be filled in by the owner, after reading the filing.
+When a filing says the same thing in several places, `also` lists the others. Quoting any one of them counts as right.
+
+## The release questions
+
+They were drafted on 2026-12-23 from the 96 loaded filings: 16 figures, 10 lookups, 8 risks, 10 comparisons, 6 cross-company and 10 with no answer. Code copied every quote out of the stored filing and confirmed every figure's period and length. None of them has been sent to a model or used to score search.
+
+Five of the ten without an answer ask about periods that end in 2027 or later. Each note says when that period ends, so replace the question if its filing has come out by release day.
+
+- `uv run filings eval review --questions evals/heldout-v2.jsonl` opens the page for checking them, on the owner's own computer only.
+- `uv run filings eval check --questions evals/heldout-v2.jsonl` confirms that every source is still in the loaded filings. Run it after any parser change.
+- `eval run` and `eval retrieval` refuse this set until every question is checked.
+
+`checked_by` and `checked_at` are filled in only by the owner's own click on that page. Whoever changes a question must set both back to `null`, so that it gets checked again.
