@@ -75,7 +75,12 @@ def test_a_question_with_no_topic_to_find_still_searches(conn, question):
 
 def test_no_filing_is_crowded_out():
     assert interleave([[1, 2, 3], [9], [1, 7]]) == [1, 9, 2, 7, 3]
-    assert [i for i, _ in fuse([[1, 2], [2, 3]])] == [2, 1, 3]
+    assert [i for i, _ in fuse([1, 2], [2, 3])] == [2, 1, 3]
+
+
+def test_meaning_adds_to_words_but_does_not_outrank_them():
+    """Counting both the same pushed the right passage down the list. See docs/decisions.md."""
+    assert [i for i, _ in fuse([1, 2], [3, 4])] == [1, 2, 3, 4]
 
 
 def test_a_passage_is_the_exact_text_of_its_section(conn):

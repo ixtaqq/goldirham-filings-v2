@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr = SecretStr("")
     groq_api_key: SecretStr = SecretStr("")
     groq_has_no_billing: bool = False
+    # Only for search by meaning. On Cloudflare's free plan a used-up day is an error, not a charge.
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: SecretStr = SecretStr("")
+    cloudflare_on_free_plan: bool = False
 
     # Tried in order. Each entry is provider:model. A model earns its place in a
     # qualification run (`filings eval run`), recorded in docs/decisions.md. Name its company
@@ -28,9 +32,8 @@ class Settings(BaseSettings):
         "groq:openai/gpt-oss-120b",
     ]
     judge_model: str = "groq:openai/gpt-oss-120b"
-    # Refused by the gateway, so search uses words only until this is replaced.
-    embedding_model: str = "openrouter:nvidia/nemotron-3.5-embed-1b:free"
-    embedding_batch: int = 64
+    embedding_model: str = "cloudflare:@cf/baai/bge-m3"
+    embedding_batch: int = 32
 
     # Requests a day, counted across the whole OpenRouter account.
     free_requests_per_day: int = 50
@@ -39,6 +42,8 @@ class Settings(BaseSettings):
     ingest_share: float = 0.4
     eval_share: float = 0.1
     groq_requests_per_day: int = 100
+    # 32 passages take about 15 of the 10,000 free units a day, so this stays inside them.
+    cloudflare_requests_per_day: int = 600
 
     live_answers_per_visitor: int = 3
     # All model calls for one question. The server stops a request at 120 seconds.
@@ -68,7 +73,11 @@ class Settings(BaseSettings):
 
     def allowance(self, provider: str, purpose: Purpose) -> int:
         """Requests this purpose may send today. Shares never add up to more than the cap."""
-        total = self.groq_requests_per_day if provider == "groq" else self.free_requests_per_day
+        totals = {
+            "groq": self.groq_requests_per_day,
+            "cloudflare": self.cloudflare_requests_per_day,
+        }
+        total = totals.get(provider, self.free_requests_per_day)
         shares = {
             "live": self.live_share,
             "mcp": self.mcp_share,

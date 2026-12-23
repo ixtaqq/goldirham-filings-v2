@@ -17,6 +17,10 @@ from filings.errors import PaidCallRefused, QuotaSpent, Unavailable
 
 ASK = [{"role": "user", "content": "hello"}]
 SCHEMA = {"type": "object"}
+CLOUDFLARE = {
+    "cloudflare_account_id": "0a" * 16, "cloudflare_api_token": "cf-key",
+    "cloudflare_on_free_plan": True, "embedding_model": "cloudflare:@cf/baai/bge-m3",
+}  # fmt: skip
 
 
 def ask(gateway, **options):
@@ -57,14 +61,76 @@ def test_nvidias_trial_models_are_never_called(make_gateway, provider):
 
 def test_visitors_are_told_every_company_that_receives_a_question():
     names = {"particle-ai": "Particle AI", "prime-intellect": "Prime Intellect"}
-    ladder = map(ModelRef.parse, Settings(_env_file=None).answer_models)
+    config = Settings(_env_file=None)
+    ladder = map(ModelRef.parse, config.answer_models)
     companies = {ref.model.split("/")[0] for ref in ladder if ref.provider == "openrouter"}
+    searcher = ModelRef.parse(config.embedding_model).provider
+    names[searcher] = {"cloudflare": "Cloudflare"}[searcher]
+    companies.add(searcher)
     page = Path("web/components/Ask.tsx").read_text(encoding="utf-8")
     table = Path("docs/providers.md").read_text(encoding="utf-8")
     for name in ("OpenRouter", *(names[company] for company in companies)):
         assert name in page
         assert f"| {name}" in table
     assert "Not checked" not in table
+
+
+def vectors(count):
+    rows = [{"index": i, "embedding": [0.1, 0.2]} for i in range(count)]
+    return httpx.Response(200, json={"data": rows})
+
+
+def test_cloudflare_needs_the_owner_to_confirm_the_free_plan(make_gateway, provider):
+    with pytest.raises(PaidCallRefused, match="CLOUDFLARE_ON_FREE_PLAN"):
+        make_gateway(**CLOUDFLARE | {"cloudflare_on_free_plan": False}).embed(["a"], purpose="live")
+    with pytest.raises(PaidCallRefused):
+        make_gateway(**CLOUDFLARE).ensure_free(ModelRef("cloudflare", "@cf/some/paid-model"))
+    with pytest.raises(Unavailable):
+        make_gateway(**CLOUDFLARE | {"cloudflare_account_id": ""}).embed(["a"], purpose="live")
+    assert provider.requests == []
+    provider.replies = [vectors(2)]
+    assert make_gateway(**CLOUDFLARE).embed(["a", "b"], purpose="live") == [[0.1, 0.2]] * 2
+    path, body, key = provider.requests[0]
+    assert path == f"/client/v4/accounts/{'0a' * 16}/ai/v1/embeddings"
+    assert body == {"model": "@cf/baai/bge-m3", "input": ["a", "b"]}
+    assert key == "Bearer cf-key"
+
+
+def test_a_token_in_the_account_id_setting_is_never_sent_or_shown(make_gateway, provider):
+    """The account ID is part of the address, which error messages and logs repeat."""
+    token = "cfut_" + "x" * 48
+    with pytest.raises(Unavailable, match="CLOUDFLARE_ACCOUNT_ID") as error:
+        make_gateway(**CLOUDFLARE | {"cloudflare_account_id": token}).embed(["a"], purpose="live")
+    assert token not in str(error.value)
+    assert provider.requests == []
+
+
+def test_cloudflare_never_gets_a_visitors_own_key(make_gateway, provider, conn):
+    provider.replies = [vectors(1)]
+    make_gateway(visitor_key="visitor", **CLOUDFLARE).embed(["a"], purpose="live")
+    assert provider.requests[0][2] == "Bearer cf-key"
+    used = conn.execute("SELECT provider, purpose, used FROM ai_budget").fetchall()
+    assert used == [("cloudflare", "live", 1)]
+
+
+@pytest.mark.parametrize(("code", "message", "error"), [
+    (3036, "You have used up your daily free allocation of 10,000 neurons.", QuotaSpent),
+    (3040, "Capacity temporarily exceeded, please try again.", Unavailable),
+])  # fmt: skip
+def test_a_used_up_cloudflare_day_is_told_from_a_busy_moment(
+    make_gateway, provider, code, message, error
+):
+    reply = {"success": False, "errors": [{"code": code, "message": message}]}
+    provider.replies = [httpx.Response(429, json=reply), vectors(1)]
+    gateway = make_gateway(**CLOUDFLARE)
+    with pytest.raises(error):
+        gateway.embed(["a"], purpose="ingest")
+    if error is QuotaSpent:
+        with pytest.raises(QuotaSpent):
+            gateway.embed(["a"], purpose="live")
+        assert len(provider.requests) == 1
+    else:
+        assert gateway.embed(["a"], purpose="live")
 
 
 def test_a_model_that_left_the_catalogue_is_refused(make_gateway, provider):

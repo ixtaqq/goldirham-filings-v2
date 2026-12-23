@@ -181,9 +181,9 @@ export function Ask({ examples, companies }: { examples: AnswerResult[]; compani
                 </p>
               )}
               <p id="hint" className="small">
-                Name the company, and the period if it matters. Your question goes to OpenRouter,
-                which passes it to Particle AI or Prime Intellect for the answer. Leave out personal
-                details.{" "}
+                Name the company, and the period if it matters. Your question goes to Cloudflare
+                for the search, and through OpenRouter to Particle AI or Prime Intellect for the
+                answer. Leave out personal details.{" "}
                 <a href="https://github.com/ixtaqq/goldirham-filings-v2/blob/main/docs/providers.md">
                   What each company does with it
                 </a>

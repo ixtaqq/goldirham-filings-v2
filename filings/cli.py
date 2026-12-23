@@ -14,7 +14,7 @@ from filings import evaluate as ev
 from filings import prepare as prep
 from filings import review
 from filings.ai.catalogue import fetch_catalogue, problems
-from filings.ai.gateway import Gateway
+from filings.ai.gateway import ACCOUNT_ID, Gateway
 from filings.answer import AnswerResult, answer
 from filings.companies import BY_TICKER, COMPANIES
 from filings.config import Settings, settings
@@ -150,6 +150,13 @@ def _doctor(config: Settings) -> int:
         report("Groq", "GROQ_HAS_NO_BILLING isn't true, so Groq is never called")
     else:
         report("Groq key" if groq else "Groq key (optional, not set)")
+    cloudflare = config.cloudflare_api_token.get_secret_value() and config.cloudflare_account_id
+    if cloudflare and not ACCOUNT_ID.fullmatch(config.cloudflare_account_id):
+        report("Cloudflare", "CLOUDFLARE_ACCOUNT_ID needs 32 characters, only 0-9 and a-f")
+    elif cloudflare and not config.cloudflare_on_free_plan:
+        report("Cloudflare", "CLOUDFLARE_ON_FREE_PLAN isn't true, so search uses words only")
+    else:
+        report("Cloudflare key" if cloudflare else "Cloudflare key (not set: words only)")
     secret = config.session_secret.get_secret_value()
     report("session secret", "" if len(secret) >= 32 else "needs at least 32 characters")
     try:

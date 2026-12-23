@@ -5,6 +5,7 @@ import pytest
 from psycopg.errors import InsufficientPrivilege
 
 from filings.answer import PROMPT, Draft, answer, answer_events, parse_draft, strict_expand
+from filings.embed import QueryEmbedder
 from filings.errors import QuotaSpent
 
 ASK = "What did NVIDIA say about Data Center revenue in the quarter ended July 26, 2026?"
@@ -232,6 +233,29 @@ def test_another_model_repairs_when_the_first_is_busy(conn, make_gateway, provid
     assert result.model == (
         "openrouter:particle-ai/particle-1:free and openrouter:prime-intellect/intellect-4:free"
     )
+
+
+def test_a_question_carries_the_instruction_its_model_was_trained_with(
+    conn, make_gateway, provider
+):
+    for name, start in (("@cf/baai/bge-m3", "Who"), ("@cf/qwen/qwen3-embedding-0.6b", "Instruct:")):
+        model = f"cloudflare:{name}"
+        gateway = make_gateway(cloudflare_account_id="0a" * 16, cloudflare_api_token="k",
+                               cloudflare_on_free_plan=True, embedding_model=model)  # fmt: skip
+        conn.execute(
+            "INSERT INTO embeddings SELECT id, %s, '[1,2]'::halfvec FROM chunks LIMIT 1", (model,)
+        )
+        reply = {"data": [{"index": 0, "embedding": [0.1, 0.2]}]}
+        provider.replies = [httpx.Response(200, json=reply)]
+        try:
+            assert QueryEmbedder(conn, gateway, "live")("Who leads Intel?")
+            sent = provider.requests[-1][1]["input"][0]
+            assert sent.startswith(start)
+            assert sent.endswith("Who leads Intel?")
+        finally:
+            conn.rollback()
+            conn.execute("DELETE FROM embeddings WHERE model = %s", (model,))
+            conn.commit()
 
 
 def test_a_failing_embedding_service_is_left_alone_for_a_while(conn, make_gateway, provider):

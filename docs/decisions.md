@@ -2,6 +2,25 @@
 
 Newest first. Search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: Search by meaning helps, at a quarter of the weight of words
+
+Cloudflare's free `bge-m3` turned all 15,190 passages into vectors within one day's free allowance. Joined with word search at equal weight, it found a little more but pushed the right passage down the list. At a quarter of the weight, it is better on every overall measure, so that is what we use.
+
+| `dev-v2.jsonl`, all 96 filings | Questions | Recall@10 | Recall@8 | MRR |
+| --- | --- | --- | --- | --- |
+| Words only | 59 | 0.884 | 0.873 | 0.666 |
+| Meaning at equal weight | 59 | 0.901 | 0.881 | 0.643 |
+| Meaning at half weight | 59 | 0.927 | 0.890 | 0.641 |
+| **Meaning at a quarter** | 59 | **0.932** | **0.890** | **0.681** |
+
+- v1's split gives a rough check on overfitting. On its 42 development questions, a quarter gives 0.905 to 0.937 recall@10 and 0.679 to 0.696 MRR. On its 17 test questions, it gives 0.833 to 0.922 and 0.636 to 0.646. These are still practice questions, and some of the 17 were in the earlier trial on 11 filings, so expect lower numbers on new ones.
+- Five questions now find more of their sources in the top 10: `lookup-020`, `lookup-108`, `cross-company-001`, `cross-company-002` and `cross-company-006`. `comparison-009` still finds nothing.
+- **What got worse:** `cross-company-004` finds less in the top 10, and `comparison-003` less in the top 8. Over the 6 cross-company questions, recall@10 rises from 0.694 to 0.833 but MRR falls from 0.626 to 0.413.
+- We chose the model on the 11 saved filings, with 39 questions and the meaning at equal weight: `bge-m3` scored 0.953 and 0.682, `qwen3-embedding-0.6b` 0.923 and 0.674. At a quarter, Qwen3 had the better recall@10 (0.983 to 0.966) and `bge-m3` the better MRR (0.797 to 0.718). Only `bge-m3` was measured on all 96.
+- The CI check uses v1's stored vectors and older wording. A quarter beat equal weight there too: 0.940 to 0.974 recall@10 and 0.769 to 0.776 MRR. Words alone still have the better MRR on that test, 0.786. The baseline for words and meaning is raised to match.
+- One search by meaning takes 1 to 62 ms inside the database, so there is no need for a vector index.
+- Without Cloudflare's key, or once its day is used up, search uses words only, as before.
+
 ## 2026-12-23: Stop using NVIDIA's free models
 
 NVIDIA's terms for its free models allow trials, not a public site, and let it train on what it receives. They were first in line for answers and the only ones set up for search by meaning. The owner chose to replace them.

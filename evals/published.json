@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "summary": "The release test hasn't been run yet. Its 60 questions were checked by hand on December 23, 2026, and it runs once, just before release. Until then, only search has been measured.",
   "rows": [
     { "measure": "Accepted evidence in the top 10 results", "target": "at least 85%", "result": null, "note": "The first version reached 83% on its own test." },
@@ -11,8 +11,8 @@
     { "measure": "Comparisons with evidence from both filings", "target": "at least 80%", "result": null, "note": "" }
   ],
   "retrieval": [
-    { "search": "Words and meaning", "questions": 39, "recall_at_10": 0.9402, "mrr": 0.7687 },
-    { "search": "Words only", "questions": 39, "recall_at_10": 0.9402, "mrr": 0.7855 }
+    { "search": "Words and meaning", "questions": 59, "recall_at_10": 0.9322, "mrr": 0.6813 },
+    { "search": "Words only", "questions": 59, "recall_at_10": 0.8842, "mrr": 0.6663 }
   ],
   "limits": [
     "Code checks that a quote is really in the filing and that numbers, dates and companies match it. It can't check that the sentence follows from the quote.",

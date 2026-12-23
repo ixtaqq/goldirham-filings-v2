@@ -5,6 +5,7 @@ allowance, and to a model on the configured ladder. Anything else is refused bef
 leaves this process.
 """
 
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -23,6 +24,12 @@ GROQ = "https://api.groq.com/openai/v1"
 GROQ_FREE_MODELS = frozenset({"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"})
 # Groq's free plan counts prompt and output together: 8,000 tokens a minute.
 GROQ_MAX_TOKENS = 8000
+CLOUDFLARE = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1"
+# The ID is part of the address, so anything else there, such as a token, must never be sent.
+ACCOUNT_ID = re.compile(r"[0-9a-f]{32}")
+# Embedding models covered by Workers AI's free daily allowance
+# (developers.cloudflare.com/workers-ai/platform/pricing, 2026-12-14).
+CLOUDFLARE_FREE_MODELS = frozenset({"@cf/baai/bge-m3", "@cf/qwen/qwen3-embedding-0.6b"})
 # Free on OpenRouter, but NVIDIA's terms allow trials only and let it train on what it receives.
 TRIAL_ONLY = "nvidia/"
 # Thinking counts as output, so a model that always thinks needs more room to finish.
@@ -32,7 +39,7 @@ LONGEST = {"live": 40.0, "mcp": 40.0, "ingest": 75.0, "eval": 75.0}
 QUICK_EMBEDDING = 6.0
 # A busy free model usually says to come back in a second. A longer wait isn't worth it.
 LONGEST_PAUSE = 3.0
-Provider = Literal["openrouter", "groq"]
+Provider = Literal["openrouter", "groq", "cloudflare"]
 
 
 @dataclass(frozen=True)
@@ -47,7 +54,9 @@ class ModelRef:
             return cls("openrouter", model)
         if provider == "groq" and model:
             return cls("groq", model)
-        raise ValueError(f"Write models as openrouter:<id> or groq:<id>, not {text!r}.")
+        if provider == "cloudflare" and model:
+            return cls("cloudflare", model)
+        raise ValueError(f"Write models as openrouter:, groq: or cloudflare:<id>, not {text!r}.")
 
     def __str__(self) -> str:
         return f"{self.provider}:{self.model}"
@@ -110,6 +119,12 @@ class Gateway:
                 raise PaidCallRefused(f"{ref.model} isn't on Groq's free plan.")
             if not self.config.groq_has_no_billing:
                 raise PaidCallRefused("Groq is off until GROQ_HAS_NO_BILLING is confirmed.")
+            return None
+        if ref.provider == "cloudflare":
+            if ref.model not in CLOUDFLARE_FREE_MODELS:
+                raise PaidCallRefused(f"{ref.model} isn't on the list of free Cloudflare models.")
+            if not self.config.cloudflare_on_free_plan:
+                raise PaidCallRefused("Cloudflare is off until CLOUDFLARE_ON_FREE_PLAN is true.")
             return None
         if not ref.model.endswith(":free"):
             raise PaidCallRefused(f"{ref.model} isn't a free model.")
@@ -204,12 +219,20 @@ class Gateway:
     def _key(self, provider: str) -> str:
         if provider == "groq":
             return "" if self.visitor_key else self.config.groq_api_key.get_secret_value()
+        if provider == "cloudflare":
+            account = self.config.cloudflare_account_id
+            if account and not ACCOUNT_ID.fullmatch(account):
+                raise Unavailable("CLOUDFLARE_ACCOUNT_ID isn't an account ID.")
+            return self.config.cloudflare_api_token.get_secret_value() if account else ""
         return self.visitor_key or self.config.openrouter_api_key.get_secret_value()
 
     def _reserve(self, provider: str, purpose: Purpose) -> None:
-        # A connected visitor spends their own account's quota, which OpenRouter counts.
-        if not self.visitor_key:
+        if self._ours(provider):
             self.budget.reserve(provider, purpose)
+
+    def _ours(self, provider: str) -> bool:
+        """A connected visitor spends their own OpenRouter quota, which OpenRouter counts."""
+        return not self.visitor_key or provider == "cloudflare"
 
     def _chat_once[T](
         self,
@@ -258,7 +281,10 @@ class Gateway:
     def _post(
         self, ref: ModelRef, path: str, payload: dict[str, Any], purpose: Purpose
     ) -> tuple[dict[str, Any], int]:
-        base = GROQ if ref.provider == "groq" else OPENROUTER
+        base = {
+            "groq": GROQ,
+            "cloudflare": CLOUDFLARE.format(account=self.config.cloudflare_account_id),
+        }.get(ref.provider, OPENROUTER)
         if ref.provider == "openrouter":
             # The provider refuses the request rather than route it to a paid endpoint.
             payload["provider"] = {
@@ -288,14 +314,15 @@ class Gateway:
         if not isinstance(body, dict):
             body = {}
         # OpenRouter can report a provider's failure inside a 200 response.
-        failure = body.get("error") or {}
+        # Cloudflare sends a list of errors.
+        failure: dict[str, Any] = body.get("error") or next(iter(body.get("errors") or []), {})
         status = response.status_code
         if status == 200 and failure:
             code = failure.get("code")
             status = code if isinstance(code, int) else 502
         if status == 429:
             done = _daily_limit_hit(response, failure)
-            if done and not self.visitor_key:
+            if done and self._ours(ref.provider):
                 self.budget.close_day(ref.provider)
             self._log(ref, purpose, "daily_limit" if done else "rate_limited", latency)
             pause = None if done else _pause(response)
