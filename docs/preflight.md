@@ -25,5 +25,5 @@ Checked on 2026-12-23. "Not checked" means nobody has confirmed it, so don't rel
 | How often are free models busy? | Often. `particle-1` and `intellect-4` replied 429 to back-to-back requests, with a 1-second wait suggested. `nemotron-3.5-super-vl` never did in 48 |
 | Vector size, and the largest batch that works | **Not checked.** Needs a working embedding model. The schema accepts any size |
 | Do embedding requests use up the daily quota? | **Not checked.** The code assumes they do |
-| What free providers keep or train on | **Not checked.** The site tells visitors they may keep questions |
+| What free providers keep or train on | Checked on 2026-12-23, see [providers.md](providers.md). NVIDIA's free models are for trials only, so they are no longer used |
 | Is Vercel's free plan for non-commercial use only? | **Not confirmed.** Two searches of its docs found nothing. Read its terms before earning money from this |

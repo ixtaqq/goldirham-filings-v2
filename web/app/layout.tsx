@@ -63,8 +63,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               it can be wrong, so read the quoted words before you rely on an answer.
             </p>
             <p>
-              Questions are saved without your address and deleted after 30 days. They go to free AI
-              services that may keep them, so leave out personal details.
+              Questions are saved without your address and deleted after 30 days. The AI companies
+              that receive them have{" "}
+              <a href="https://github.com/ixtaqq/goldirham-filings-v2/blob/main/docs/providers.md">
+                their own rules
+              </a>
+              , so leave out personal details.
             </p>
           </div>
         </footer>

@@ -2,6 +2,16 @@
 
 Newest first. Search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-23: Stop using NVIDIA's free models
+
+NVIDIA's terms for its free models allow trials, not a public site, and let it train on what it receives. They were first in line for answers and the only ones set up for search by meaning. The owner chose to replace them.
+
+- Answers now come from `particle-1`, then `intellect-4`. Both were often busy in the preflight check, so more visitors may be asked to try again. We haven't measured how many.
+- The gateway refuses NVIDIA's models on OpenRouter whatever the settings say.
+- No passage had been prepared with NVIDIA's model, so nothing is lost. The daily task is paused.
+- The website now names the companies that receive a question, before anyone asks. A test fails if a company is added to the list of models but not to the website and [providers.md](providers.md).
+- Search by meaning moves to Cloudflare in its own change, once it has been measured.
+
 ## 2026-12-23: Prepare all passages first, compare the models later
 
 The daily task used to share the free allowance between preparing passages and comparing models. The comparison is only fair on one version of the code, and Phase 2 of the improvements changes the prompts and checks, so early runs would have been thrown away. The task now spends 45 of the 50 requests on passages. They should be ready in about six days instead of twelve, and the comparison then runs on finished code with search by meaning.

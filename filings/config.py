@@ -20,14 +20,15 @@ class Settings(BaseSettings):
     groq_has_no_billing: bool = False
 
     # Tried in order. Each entry is provider:model. A model earns its place in a
-    # qualification run (`filings eval run`), recorded in docs/decisions.md.
+    # qualification run (`filings eval run`), recorded in docs/decisions.md. Name its company
+    # in docs/providers.md and on the website first: visitors are told who gets their question.
     answer_models: Annotated[list[str], NoDecode] = [
-        "openrouter:nvidia/nemotron-3.5-super-vl:free",
         "openrouter:particle-ai/particle-1:free",
         "openrouter:prime-intellect/intellect-4:free",
         "groq:openai/gpt-oss-120b",
     ]
     judge_model: str = "groq:openai/gpt-oss-120b"
+    # Refused by the gateway, so search uses words only until this is replaced.
     embedding_model: str = "openrouter:nvidia/nemotron-3.5-embed-1b:free"
     embedding_batch: int = 64
 
