@@ -92,6 +92,15 @@ def find_row(text: str, fact: GoldFact, name: str) -> tuple[list[str], str, str]
     return None
 
 
+def other_rows(text: str, line: str, answer: str) -> list[str]:
+    """Nearby rows that hold a figure the expected answer names and `line` doesn't."""
+    lines = text.split("\n")
+    at = lines.index(line)
+    near = [x for x in lines[max(0, at - 8) : at + 9] if "|" in x]
+    named = [n for n in re.findall(r"\d{1,3}(?:,\d{3})+", answer) if n not in line]
+    return [x for x in near if any(re.search(rf"(?<![\d,.]){n}(?![\d,.])", x) for n in named)]
+
+
 def before(text: str, at: int) -> str:
     """Whole sentences leading up to the quote."""
     start = max(0, at - AROUND)
@@ -147,20 +156,21 @@ def page_data(conn: Conn, path: Path) -> list[Row]:
             "again": [p.quote for p in place.also if p.section == place.section],
         }  # fmt: skip
 
-    def figure(fact: GoldFact, source: Row) -> Row:
+    def figure(fact: GoldFact, source: Row, answer: str) -> Row:
         for item, text in sections(source["accession"]).items():
             if found := find_row(text, fact, source["name"]):
                 head, line, number = found
                 return {
                     "where": where(source["accession"], item), "head": head, "line": line,
                     "number": number, "url": link(urls[source["accession"]], number),
+                    "others": other_rows(text, line, answer),
                 }  # fmt: skip
         return {"missing": True, "where": filings[source["accession"]].label}
 
     rows = []
     for raw, q in zip(read(path), load_questions(path), strict=True):
         sources = [words(span) for span in q.gold_spans]
-        sources += [figure(fact, raw["figure"]) for fact in q.gold_facts]
+        sources += [figure(fact, raw["figure"], q.gold_answer) for fact in q.gold_facts]
         rows.append({
             "id": q.id, "type": q.type, "question": q.question, "answer": q.gold_answer,
             "notes": raw.get("notes", ""), "changed": raw.get("changed", ""), "sources": sources,

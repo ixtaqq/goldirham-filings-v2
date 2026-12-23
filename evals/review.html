@@ -46,7 +46,7 @@ mark{background:var(--marker);color:var(--on-marker);padding:0 .1em}
   <label><input type="checkbox" id="left"> Only what's left</label>
 </div></header>
 <main>
-  <p class="intro">These questions test the product once, before release. For each one, check that the marked words or figure really answer the question, and that the expected answer matches. Open the filing whenever you're unsure. Every choice is saved right away, so you can stop and come back.</p>
+  <p class="intro">These questions test the product once, before release. For each one, check that the marked words or figure really answer the question, and that the expected answer matches. The product only has to answer what is asked: anything more in the expected answer is extra, and leaving it out isn't a mistake. Open the filing whenever you're unsure. Every choice is saved right away, so you can stop and come back.</p>
   <section class="bulk" id="bulk" hidden><p id="bulktext"></p><button type="button" id="all"></button><p class="error" role="alert" id="bulkerror"></p></section>
   <div id="list"></div>
   <p class="intro" id="done" hidden>Nothing left to check.</p>
@@ -67,7 +67,8 @@ function source(s) {
   if (s.missing) return el("figure", {}, cap, el("p", {className: "error", textContent: "These words weren't found in the stored filing."}));
   cap.append(el("a", {href: s.url, target: "_blank", rel: "noreferrer", textContent: "Open the filing at SEC"}));
   if (s.line) return el("figure", {}, cap, el("blockquote", {className: "table"},
-    ...s.head.map(h => el("p", {textContent: h})), el("p", {className: "row"}, ...marked(s.line, s.number))));
+    ...s.head.map(h => el("p", {textContent: h})), el("p", {className: "row"}, ...marked(s.line, s.number)),
+    ...s.others.map(x => el("p", {textContent: "Also in this table: " + x}))));
   return el("figure", {}, cap, el("blockquote", {}, "… " + s.before.trimStart(), el("mark", {textContent: s.quote}), s.after.trimEnd() + " …"),
     ...(s.also.length ? [el("p", {className: "kind", textContent: "The filing says the same under: " + s.also.join("; ") + "."})] : []),
     ...s.again.map(quote => el("p", {className: "kind", textContent: "Also accepted, from the same section: “" + quote + "”"})));

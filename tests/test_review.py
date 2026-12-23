@@ -165,3 +165,13 @@ def test_a_figure_is_shown_under_its_own_statement():
     assert head[0] == "INCOME STATEMENTS"
     assert head[-1].endswith("2026 | 2025")
     assert number in line
+
+
+def test_every_figure_the_answer_names_is_shown():
+    text = (
+        "Net loss | (10,848) | (15,129)\nOutside owners | 185 | (368)\nIntel | (11,033) | (14,761)"
+    )
+    answer = "$11,033 million. The six-month loss was $14,761 million. The other line is $10,848."
+    row = text.split("\n")[2]
+    assert review.other_rows(text, row, answer) == ["Net loss | (10,848) | (15,129)"]
+    assert review.other_rows(text, row, "$11,033 million.") == []

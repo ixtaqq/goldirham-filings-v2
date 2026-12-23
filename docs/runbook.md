@@ -16,7 +16,7 @@ These need accounts or decisions that only the owner can make.
 5. **Choose models:** `uv run filings eval run --model openrouter:<id>` for each candidate, then `eval score`. Read the answers yourself, and drop any model that gives a figure for the wrong period. Put the order in `ANSWER_MODELS`.
 6. **Check the 60 release questions.** They were drafted on 2026-12-23. Run `uv run filings eval review --questions evals/heldout-v2.jsonl`, open http://localhost:8765, enter your name and go through them. Choices are saved as you go. Questions marked as wrong need fixing and a second check. Only the owner does this.
 7. **Deploy**, then connect Claude to `/mcp` and try search, draft and check.
-8. **Release run,** once, with `--questions evals/heldout-v2.jsonl --limit 0`. Then update `evals/published.json`, including any missed target.
+8. **Release run,** once, with `--questions evals/heldout-v2.jsonl --limit 0`. Read each text answer next to its expected answer, since the score can't judge wording. Extra facts in an expected answer aren't required. Then update `evals/published.json`, including any missed target.
 
 ## Deploying
 

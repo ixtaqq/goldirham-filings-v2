@@ -39,3 +39,11 @@ def test_a_figure_for_the_wrong_period_or_length_is_reported(conn, make_gateway)
     assert wrong(period_end="2026-04-26").wrong_figures == ["q"]
     assert wrong(length="half").wrong_figures == ["q"]
     assert wrong(value="96222000000").wrong_figures == ["q"]
+
+
+def test_extra_facts_in_the_expected_answer_are_never_required(conn, make_gateway):
+    result = answer(conn, make_gateway(), FIGURE)
+    row = ev.RunRow(id="q", type="figure", answerable=True, result=result, raw_replies=[])
+    asked = question("q", FIGURE, gold_facts=[QUARTER], gold_answer="The figure.")
+    more = asked.model_copy(update={"gold_answer": "The figure. The six-month one was $1 million."})
+    assert ev.score_answers(conn, [row], [asked]) == ev.score_answers(conn, [row], [more])

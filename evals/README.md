@@ -16,6 +16,8 @@ A `figure` question lists `gold_facts`: the company, value, last day of the peri
 
 When a filing says the same thing in several places, `also` lists the others. Quoting any one of them counts as right.
 
+`gold_answer` is for the person reading the results. No scoring code reads it. An answer needs only what the question asks: anything more in `gold_answer` is extra, and leaving it out isn't a mistake. For example, question 12 needs Intel's quarterly loss, not the six-month one. Because of this, `filings eval score` can't tell whether the wording of a text answer is right. The owner judges that by reading the answers.
+
 ## The release questions
 
 They were drafted on 2026-12-23 from the 96 loaded filings: 16 figures, 10 lookups, 8 risks, 10 comparisons, 6 cross-company and 10 with no answer. Code copied every quote out of the stored filing and confirmed every figure's period and length. None of them has been sent to a model or used to score search.
@@ -28,4 +30,4 @@ Five of the ten without an answer ask about periods that end in 2027 or later. E
 
 `checked_by` and `checked_at` are filled in only by the owner's own click on that page. Whoever changes a question must set both back to `null` and say what changed in `changed`, so that it gets checked again.
 
-On 2026-12-23 all 60 were reviewed from screenshots. Each expected answer was compared with the excerpt on its card. SEC's own site was consulted for only six of them (12, 23, 56, 57, 58 and 60). Eleven questions were then corrected or improved. Say this wherever the release result is published.
+On 2026-12-23 all 60 were reviewed from screenshots. Each expected answer was compared with the excerpt on its card. SEC's own site was consulted for only six of them (12, 23, 56, 57, 58 and 60). Eleven questions were then corrected or improved, and those eleven were compared with their cards again. Say this wherever the release result is published.
