@@ -12,15 +12,15 @@ These need accounts or decisions that only the owner can make.
    - `SESSION_SECRET` and `PROXY_TOKEN`: two different random strings.
 2. **Check them:** `uv run filings doctor`. It also compares every company number with SEC's list.
 3. **First load:** `uv run filings migrate`, then `uv run filings ingest NVDA`. The parser has only seen saved text and small test pages, so read a few sections against the real filing before loading the rest. Done on 2026-12-23 for all 12 companies.
-4. **Embed:** `uv run filings embed`, once a day until it finishes. If it says the embedding model isn't responding, the provider is down. Try again later. At 20 requests a day and 64 passages a request, about 15,000 passages take around twelve days. Search works on words until then. Until release, `uv run filings prepare` does this and step 5 together. It gives testing most of the visitors' share, since nobody visits yet, and it resumes each day. Stop using it once the site is public: visitors need that share back.
+4. **Embed:** `uv run filings embed`, once a day until it finishes. If it says the embedding model isn't responding, the provider is down. Try again later. At 20 requests a day and 64 passages a request, about 15,000 passages take around twelve days. Search works on words until then. Until release, `uv run filings prepare` does this and step 5 together. It gives testing most of the visitors' share, since nobody visits yet, and it resumes each day. The site went online on 2026-12-23, before this finished. Until it prints `ALL DONE`, `LIVE_SHARE`, `MCP_SHARE`, `INGEST_SHARE` and `EVAL_SHARE` in the API's Vercel project match its shares, so visitors get about 5 requests a day. Then stop using it and remove those four settings: visitors need that share back.
 5. **Choose models:** `uv run filings eval run --model openrouter:<id>` for each candidate, then `eval score`. `filings prepare` does the runs, saved as `evals/runs/qualify-*.jsonl`: 20 development questions of mixed types, the same ones for every model. Read the answers yourself, and drop any model that gives a figure for the wrong period. Put the order in `ANSWER_MODELS`.
 6. **Check the 60 release questions.** Done by the owner on 2026-12-23. If a question changes later, run `uv run filings eval review --questions evals/heldout-v2.jsonl`, open http://localhost:8765, enter your name and go through them. Choices are saved as you go. Questions marked as wrong need fixing and a second check. Only the owner does this.
-7. **Deploy**, then connect Claude to `/mcp` and try search, draft and check.
+7. **Deploy.** Done on 2026-12-23. The daily and weekly GitHub jobs are switched off until their secrets are set. The daily one runs `filings purge`, which keeps the site's promise to delete questions after 30 days, so it must run by 2027-01-22. Then connect Claude to `/mcp` and try search, draft and check.
 8. **Release run,** once, with `--questions evals/heldout-v2.jsonl --limit 0`. Read each text answer next to its expected answer, since the score can't judge wording. Extra facts in an expected answer aren't required. Then update `evals/published.json`, including any missed target.
 
 ## Deploying
 
-Create two Vercel projects from this repository.
+Two Vercel projects build from this repository on every push to `main`: `goldirham-filings` (website) and `goldirham-filings-api` (API and MCP).
 
 | Project | Root folder | Settings |
 | --- | --- | --- |
