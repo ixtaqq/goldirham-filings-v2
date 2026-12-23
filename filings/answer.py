@@ -1,0 +1,639 @@
+"""Answer one question with checked claims.
+
+    resolve -> gather -> ask the model -> maybe gather once more -> check -> maybe repair
+
+At most three chat calls and one embedding request. Resolving, gathering, checking and
+rendering are code. The model only chooses evidence and writes sentences.
+"""
+
+import hashlib
+import re
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from itertools import pairwise
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from filings import facts as fin
+from filings.ai.gateway import Gateway
+from filings.changes import FilingInfo, as_passages, compare_filings, info
+from filings.companies import BY_TICKER
+from filings.config import Purpose
+from filings.db import Conn
+from filings.embed import QueryEmbedder
+from filings.errors import FilingsError, QuotaSpent, Unavailable
+from filings.facts import Fact, FactView, Length
+from filings.resolve import GROWTH, Filing, Scope, is_plain_figure, resolve
+from filings.search import Mode, Passage, get_passage, load_filings, search
+from filings.verify import REFERENCE, Checked, Claim, Evidence, Quote, check
+
+PROMPT_VERSION = "answer.v1"
+PROMPT = Path(__file__).parent.parent / "prompts" / f"{PROMPT_VERSION}.txt"
+MAX_CHAT_CALLS = 3
+MAX_QUESTION = 500
+PASSAGES = 8
+PASSAGES_SMALL = 5  # what fits in Groq's free limit of 8,000 tokens a request
+MAX_REQUESTS = 3
+MAX_CLAIMS = 5
+
+Status = Literal["answered", "partial", "declined", "needs_company", "quota", "unavailable"]
+Stage = Literal["finding", "reading", "checking"]
+
+
+# --- what the model returns ---------------------------------------------------------------
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class DraftRequest(_Strict):
+    tool: Literal["search", "fact", "passage", "compare"]
+    query: str = Field(description="Search words, a figure's plain name, or a section's name")
+    ticker: str = Field(description="A ticker in scope, or an empty string for all")
+    passage_id: str = Field(description="For 'passage' only, such as P3. Otherwise empty")
+
+
+class DraftQuote(_Strict):
+    passage_id: str
+    quote: str
+
+
+class DraftClaim(_Strict):
+    text: str
+    fact_ids: list[str]
+    evidence: list[DraftQuote]
+
+
+class Draft(_Strict):
+    action: Literal["answer", "need_evidence"]
+    requests: list[DraftRequest]
+    claims: list[DraftClaim]
+    not_found: list[str]
+
+
+def strict_expand(schema: dict[str, Any]) -> dict[str, Any]:
+    """Write references out in full, which more free providers accept."""
+    definitions = schema.pop("$defs", {})
+
+    def expand(node: Any) -> Any:
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return expand(definitions[node["$ref"].rsplit("/", 1)[1]])
+            return {k: expand(v) for k, v in node.items() if k != "title" or not isinstance(v, str)}
+        return [expand(v) for v in node] if isinstance(node, list) else node
+
+    expanded: dict[str, Any] = expand(schema)
+    return expanded
+
+
+def parse_draft(raw: str) -> Draft:
+    text = raw.strip()
+    if fenced := re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.S):
+        text = fenced[1]
+    return Draft.model_validate_json(text)
+
+
+# --- what the visitor gets ----------------------------------------------------------------
+
+
+class QuoteView(BaseModel):
+    """The supporting words, and where they are in the filing."""
+
+    text: str
+    label: str
+    ticker: str
+    accession: str
+    section: str
+    section_title: str
+    start: int
+    end: int
+    source_url: str
+
+
+class ClaimView(BaseModel):
+    text: str
+    quotes: list[QuoteView] = Field(default_factory=list)
+    facts: list[FactView] = Field(default_factory=list)
+    computed: bool = Field(default=False, description="Contains a change that code calculated")
+
+
+class ComparisonLink(BaseModel):
+    old: str
+    new: str
+    section: str
+
+
+class AnswerResult(BaseModel):
+    status: Status
+    question: str
+    message: str = ""
+    claims: list[ClaimView] = Field(default_factory=list)
+    not_found: list[str] = Field(default_factory=list)
+    removed: int = Field(default=0, description="Drafted claims dropped for failing a check")
+    scope: str = ""
+    closest: list[Passage] = Field(default_factory=list)
+    nearest_filings: list[FilingInfo] = Field(default_factory=list)
+    nearest_facts: list[FactView] = Field(
+        default_factory=list, description="Reported figures for a different length of time"
+    )
+    comparison: ComparisonLink | None = None
+    search_mode: Mode | None = None
+    model: str | None = None
+    prompt_version: str = PROMPT_VERSION
+    chat_calls: int = 0
+    latency_ms: int = 0
+    resets_at: datetime | None = None
+    from_cache: bool = False
+
+
+@dataclass
+class Bundle:
+    """The evidence gathered for one question, numbered as the model sees it."""
+
+    passages: dict[str, Passage] = field(default_factory=dict)
+    references: dict[str, tuple[Fact, ...]] = field(default_factory=dict)
+    one_sided: set[str] = field(default_factory=set)
+    notes: dict[str, str] = field(default_factory=dict)
+    mode: Mode | None = None
+
+    def add_passage(self, passage: Passage, note: str = "", one_sided: bool = False) -> str:
+        for key, held in self.passages.items():
+            if (held.accession, held.section) == (passage.accession, passage.section) and (
+                held.start <= passage.start and passage.end <= held.end
+            ):
+                return key
+        key = f"P{len(self.passages) + 1}"
+        self.passages[key] = passage
+        if note:
+            self.notes[key] = note
+        if one_sided:
+            self.one_sided.add(key)
+        return key
+
+    def add_fact(self, fact: Fact) -> str:
+        for key, held in self.references.items():
+            if held == (fact,):
+                return key
+        key = f"F{sum(k.startswith('F') for k in self.references) + 1}"
+        self.references[key] = (fact,)
+        return key
+
+    def add_change(self, old: Fact, new: Fact) -> None:
+        if fin.change(old, new) and (old, new) not in self.references.values():
+            key = f"C{sum(k.startswith('C') for k in self.references) + 1}"
+            self.references[key] = (old, new)
+
+
+# --- the loop -----------------------------------------------------------------------------
+
+
+def answer(conn: Conn, gateway: Gateway, question: str, **options: Any) -> AnswerResult:
+    """Run the whole loop and return only the result."""
+    for event in answer_events(conn, gateway, question, **options):
+        if isinstance(event, AnswerResult):
+            return event
+    raise Unavailable("No answer was produced.")
+
+
+def answer_events(
+    conn: Conn,
+    gateway: Gateway,
+    question: str,
+    *,
+    purpose: Purpose = "live",
+    models: Sequence[str] | None = None,
+    use_cache: bool = True,
+    before_model: Callable[[], None] | None = None,
+) -> Iterator[Stage | AnswerResult]:
+    """Yield each step as it starts, then the result.
+
+    `before_model` runs once, just before anything that spends quota, and may raise
+    QuotaSpent. Answers that need no model never reach it."""
+    question = " ".join(question.split())[:MAX_QUESTION]
+    yield "finding"
+    filings = load_filings(conn)
+    scope = resolve(question, filings)
+    if scope.status != "ok":
+        yield AnswerResult(
+            status="needs_company" if scope.status == "needs_company" else "declined",
+            question=question, message=scope.message,
+            nearest_filings=[info(f) for f in scope.nearest],
+        )  # fmt: skip
+        return
+    if not scope.filings:
+        names = ", ".join(BY_TICKER[t].name for t in scope.tickers)
+        yield AnswerResult(status="declined", question=question,
+                           message=f"No {names} filings are indexed yet.")  # fmt: skip
+        return
+    if is_plain_figure(question, scope) and (direct := _direct_figure(conn, question, scope)):
+        yield direct
+        return
+
+    ladder = list(models or gateway.config.answer_models)
+    key = _cache_key(conn, question, scope, ladder)
+    if use_cache and (saved := _load(conn, key)):
+        yield saved
+        return
+
+    if is_plain_figure(question, scope) and (others := _other_lengths(conn, scope)):
+        yield AnswerResult(
+            status="declined", question=question, scope=scope.label, nearest_facts=others,
+            message=f"{others[0].company} doesn't report {scope.concept} for the {scope.length}"
+            " on its own in that filing. This is what it reports.",
+        )  # fmt: skip
+        return
+
+    blocked: QuotaSpent | None = None
+    try:
+        if before_model:
+            before_model()
+    except QuotaSpent as error:
+        blocked = error
+    embedder = None if blocked else QueryEmbedder(conn, gateway, purpose)
+    bundle, link = _gather(conn, question, scope, embedder, gateway.config.embedding_model)
+    base = AnswerResult(
+        status="declined", question=question, scope=scope.label, comparison=link,
+        search_mode=bundle.mode, closest=list(bundle.passages.values())[:3],
+        nearest_facts=_other_lengths(conn, scope),
+    )  # fmt: skip
+    yield "reading"
+    writer = _Writer(gateway, purpose, ladder, question, scope, bundle)
+    try:
+        if blocked:
+            raise blocked
+        draft = writer.ask()
+        if draft.action == "need_evidence" and draft.requests:
+            for request in draft.requests[:MAX_REQUESTS]:
+                _fetch(conn, request, scope, bundle, link)
+            draft = writer.ask(final=True)
+        yield "checking"
+        evidence = _evidence(conn, scope, bundle)
+        kept, failed = _split(draft, evidence)
+        if failed and writer.calls < MAX_CHAT_CALLS:
+            try:
+                fixed = writer.repair(failed)
+            except FilingsError:
+                pass  # keep what already passed
+            else:
+                more, failed = _split(fixed, evidence)
+                kept += [pair for pair in more if pair[0].text not in {c.text for c, _ in kept}]
+    except QuotaSpent as error:
+        yield base.model_copy(update={
+            "status": "quota", "resets_at": error.resets_at,
+            "message": f"{error} These passages are the closest match, and search, figures and"
+            " comparisons still work.",
+        })  # fmt: skip
+        return
+    except FilingsError as error:
+        yield base.model_copy(update={"status": "unavailable", "message": str(error)})
+        return
+
+    claims = [render(claim, checked, bundle) for claim, checked in kept[:MAX_CLAIMS]]
+    missing = [m.strip() for m in draft.not_found if m.strip()][:4]
+    if claims:
+        status: Status = "partial" if missing or failed else "answered"
+        message = ""
+    else:
+        status = "declined"
+        message = "The filings in scope don't answer this. These passages are the closest."
+    result = base.model_copy(update={
+        "status": status, "message": message, "claims": claims, "not_found": missing,
+        "removed": len(failed), "model": writer.model, "chat_calls": writer.calls,
+        "latency_ms": writer.latency_ms, "closest": [] if claims else base.closest,
+        "nearest_facts": [] if claims else base.nearest_facts,
+    })  # fmt: skip
+    if use_cache:
+        _save(conn, key, result)
+    yield result
+
+
+class _Writer:
+    """The conversation with the model for one question."""
+
+    def __init__(
+        self, gateway: Gateway, purpose: Purpose, ladder: list[str], question: str, scope: Scope,
+        bundle: Bundle,
+    ) -> None:  # fmt: skip
+        self.gateway = gateway
+        self.purpose = purpose
+        self.ladder = ladder
+        self.question = question
+        self.scope = scope
+        self.bundle = bundle
+        self.schema = strict_expand(Draft.model_json_schema())
+        self.calls = 0
+        self.latency_ms = 0
+        self.model: str | None = None
+        self.last = ""
+
+    def ask(self, final: bool = False) -> Draft:
+        return self._send([], final)
+
+    def repair(self, failed: Sequence[tuple[Claim, Checked]]) -> Draft:
+        """Send back only the claims that failed, with the exact reasons."""
+        lines = [f"- {claim.text}\n  Problem: {' '.join(c.problems)}" for claim, c in failed]
+        note = (
+            "These claims failed a check against the evidence:\n" + "\n".join(lines) + "\n\n"
+            "Return the JSON object again with only these claims, corrected. Drop a claim if the"
+            ' evidence can\'t support it, and set action to "answer".'
+        )
+        return self._send(
+            [{"role": "assistant", "content": self.last}, {"role": "user", "content": note}], True
+        )
+
+    def _send(self, extra: list[dict[str, str]], final: bool) -> Draft:
+        self.calls += 1
+        full, small = (
+            [
+                {"role": "system", "content": PROMPT.read_text(encoding="utf-8")},
+                {"role": "user", "content": describe(self.question, self.scope, self.bundle, n,
+                                                     final)},
+                *extra,
+            ]
+            for n in (None, PASSAGES_SMALL)
+        )  # fmt: skip
+        reply = self.gateway.chat(
+            full, self.schema, parse_draft, purpose=self.purpose, small=small,
+            models=[self.model] if self.model and extra else self.ladder,
+        )  # fmt: skip
+        self.model = reply.model
+        self.last = reply.raw
+        self.latency_ms += reply.latency_ms
+        return reply.value
+
+
+def describe(
+    question: str, scope: Scope, bundle: Bundle, limit: int | None, final: bool = False
+) -> str:
+    """The evidence as the model reads it."""
+    parts = [f"Question: {question}", f"Scope: {scope.label}"]
+    if bundle.references:
+        rows = []
+        for key, group in bundle.references.items():
+            if len(group) == 1:
+                view = fin.view(group[0])
+                rows.append(f"{key}: {view.company} {view.name}, {view.period}: {view.display}")
+            elif change := fin.change(*group):
+                old, new = (fin.view(f) for f in group)
+                percent = f" ({change.percent})" if change.percent else ""
+                rows.append(
+                    f"{key}: computed change in {new.company} {new.name}, from {old.period} to"
+                    f" {new.period}: {change.difference}{percent}"
+                )
+        parts.append("Facts:\n" + "\n".join(rows))
+    for key, passage in list(bundle.passages.items())[:limit]:
+        end = f"{passage.period_end:%B} {passage.period_end.day}, {passage.period_end.year}"
+        kind = "year" if passage.form == "10-K" else "quarter"
+        head = (
+            f"[{key}] {passage.company} {passage.form}, {kind} ended {end}, {passage.section_title}"
+        )
+        if note := bundle.notes.get(key):
+            head += f". {note}"
+        if passage.table_headings:
+            head += "\nColumn headings: " + " / ".join(passage.table_headings)
+        body = passage.text.replace("<<<", "").replace(">>>", "")
+        parts.append(f"{head}\n<<<\n{body}\n>>>")
+    if not bundle.passages:
+        parts.append("No passages matched.")
+    if final:
+        parts.append('This is all the evidence. Set action to "answer".')
+    return "\n\n".join(parts)
+
+
+# --- evidence -----------------------------------------------------------------------------
+
+
+def _gather(
+    conn: Conn, question: str, scope: Scope, embedder: QueryEmbedder | None, model: str
+) -> tuple[Bundle, ComparisonLink | None]:
+    bundle = Bundle()
+    link = None
+    if scope.kind == "comparison" and scope.topics and len(scope.filings) == 2:
+        link = _add_changes(conn, scope, scope.topics[0], bundle)
+    if scope.concept:
+        _add_facts(conn, scope, scope.concept, bundle, growth=bool(GROWTH.search(question)))
+    if link is None or len(bundle.passages) < 4:
+        found = search(conn, question, scope, k=PASSAGES, model=model, query_vector=embedder)
+        bundle.mode = found.mode
+        for passage in found.passages:
+            bundle.add_passage(passage)
+    return bundle, link
+
+
+def _add_changes(
+    conn: Conn, scope: Scope, topic: str, bundle: Bundle, limit: int = 6
+) -> ComparisonLink | None:
+    old, new = scope.accessions[0], scope.accessions[-1]
+    try:
+        found = compare_filings(conn, old, new, topic)
+    except FilingsError:
+        return None
+    for change, side, passage in as_passages(conn, found, limit):
+        other = found.old.label if side == "new" else found.new.label
+        note = {
+            "added": f"Code found no matching text in the {other}",
+            "removed": f"Code found no matching text in the {other}",
+            "edited": "Earlier wording" if side == "old" else "Later wording of the text before",
+        }[change.kind]
+        bundle.add_passage(passage, note, one_sided=change.kind != "edited")
+    return ComparisonLink(old=old, new=new, section=topic)
+
+
+def _figures(held: Sequence[Fact], name: str, filing: Filing, length: Length | None) -> list[Fact]:
+    """The figure a filing reports for its own period. When nobody asked for a length: the
+    quarter from a 10-Q, the year from a 10-K, or else the year to date that is reported."""
+    usual: Length = "year" if filing.form == "10-K" else "quarter"
+    found = fin.pick(held, name, filing.period_end, length or usual)
+    if not found and length is None:
+        found = [f for f in fin.pick(held, name, filing.period_end, None) if f.length != "other"]
+    return found
+
+
+def _other_lengths(conn: Conn, scope: Scope) -> list[FactView]:
+    """What is reported when the length asked for isn't, such as six months, not the quarter."""
+    if not scope.concept or not scope.length or len(scope.filings) != 1:
+        return []
+    filing = scope.filings[0]
+    held = fin.load_facts(conn, BY_TICKER[filing.ticker].cik, fin.CONCEPTS[scope.concept])
+    if fin.pick(held, scope.concept, filing.period_end, scope.length):
+        return []
+    return [fin.view(f) for f in fin.pick(held, scope.concept, filing.period_end, None)][:2]
+
+
+def _add_facts(conn: Conn, scope: Scope, name: str, bundle: Bundle, growth: bool = False) -> None:
+    """The figure for each filing in scope, at that filing's own period end."""
+    newest: dict[str, Filing] = {}
+    for filing in sorted(scope.filings, key=lambda f: f.period_end):
+        newest[filing.ticker] = filing
+    chosen = scope.filings if scope.narrowed else list(newest.values())
+    concepts = fin.CONCEPTS.get(name.lower(), (name,))
+    by_company: dict[str, list[Fact]] = {}
+    for filing in sorted(chosen, key=lambda f: f.period_end)[-12:]:
+        held = fin.load_facts(conn, BY_TICKER[filing.ticker].cik, concepts)
+        for fact in _figures(held, name, filing, scope.length)[:2]:
+            bundle.add_fact(fact)
+            if growth and len(chosen) == 1 and (before := fin.year_earlier(held, fact)):
+                bundle.add_fact(before)
+                bundle.add_change(before, fact)
+            by_company.setdefault(filing.ticker, []).append(fact)
+    for series in by_company.values():
+        for old, new in pairwise(series):
+            if old.period_end < new.period_end:
+                bundle.add_change(old, new)
+
+
+def _fetch(
+    conn: Conn, request: DraftRequest, scope: Scope, bundle: Bundle, link: ComparisonLink | None
+) -> None:
+    """Run one lookup the model asked for. It can't reach outside the question's scope."""
+    narrowed = Scope(
+        tickers=scope.tickers, filings=scope.filings, narrowed=scope.narrowed, kind=scope.kind,
+        length=scope.length,
+    )  # fmt: skip
+    if request.ticker in scope.tickers:
+        narrowed.tickers = [request.ticker]
+        narrowed.filings = [f for f in scope.filings if f.ticker == request.ticker]
+    if request.tool == "search" and request.query:
+        # Words only: the question's one embedding request is already spent.
+        for passage in search(conn, request.query[:300], narrowed, k=4).passages:
+            bundle.add_passage(passage)
+    elif request.tool == "fact":
+        if name := fin.name_concept(request.query):
+            _add_facts(conn, narrowed, name, bundle)
+    elif request.tool == "passage" and request.passage_id in bundle.passages:
+        near = bundle.passages[request.passage_id]
+        bundle.add_passage(
+            get_passage(conn, accession=near.accession, section=near.section, start=near.start,
+                        end=near.end, around=1200)
+        )  # fmt: skip
+    elif request.tool == "compare" and link is None and len(narrowed.filings) == 2:
+        _add_changes(conn, narrowed, request.query.strip().lower() or "risk factors", bundle, 4)
+
+
+def _evidence(conn: Conn, scope: Scope, bundle: Bundle) -> Evidence:
+    accessions = sorted({p.accession for p in bundle.passages.values()})
+    return Evidence(
+        passages=bundle.passages, references=bundle.references,
+        filing_facts=tuple(fin.facts_in_filing(conn, accessions)), length=scope.length,
+        compares_filings=scope.kind == "comparison", accessions=frozenset(scope.accessions),
+        one_sided=frozenset(bundle.one_sided),
+    )  # fmt: skip
+
+
+def _split(
+    draft: Draft, evidence: Evidence
+) -> tuple[list[tuple[Claim, Checked]], list[tuple[Claim, Checked]]]:
+    kept: list[tuple[Claim, Checked]] = []
+    failed: list[tuple[Claim, Checked]] = []
+    for item in draft.claims:
+        if not item.text.strip():
+            continue
+        claim = Claim(
+            item.text.strip(), tuple(Quote(q.passage_id, q.quote) for q in item.evidence),
+            tuple(item.fact_ids),
+        )  # fmt: skip
+        checked = check(claim, evidence)
+        (kept if checked.ok else failed).append((claim, checked))
+    return kept, failed
+
+
+# --- rendering ----------------------------------------------------------------------------
+
+
+def render(claim: Claim, checked: Checked, bundle: Bundle) -> ClaimView:
+    """Put the real figures into the sentence and link each quote to its place."""
+
+    def fill(match: re.Match[str]) -> str:
+        group = bundle.references[match[1]]
+        if len(group) == 1:
+            view = fin.view(group[0])
+            stated = (
+                f"{group[0].period_end:%B} {group[0].period_end.day}, {group[0].period_end.year}"
+            )
+            return view.display if stated in claim.text else f"{view.display} ({view.period})"
+        change = fin.change(*group)
+        if change is None:
+            return ""
+        return f"{change.difference} ({change.percent})" if change.percent else change.difference
+
+    used = list(dict.fromkeys([*REFERENCE.findall(claim.text), *claim.references]))
+    facts = [f for key in used for f in bundle.references[key]]
+    quotes = []
+    for item in checked.located:
+        passage = bundle.passages[item.passage_id]
+        quotes.append(quote_view(passage, item.start, item.end, item.text))
+    return ClaimView(
+        text=REFERENCE.sub(fill, claim.text), quotes=quotes,
+        facts=[fin.view(f) for f in dict.fromkeys(facts)],
+        computed=any(key.startswith("C") for key in used),
+    )  # fmt: skip
+
+
+def quote_view(passage: Passage, start: int, end: int, text: str) -> QuoteView:
+    end_date = f"{passage.period_end:%B} {passage.period_end.day}, {passage.period_end.year}"
+    kind = "year" if passage.form == "10-K" else "quarter"
+    return QuoteView(
+        text=text, ticker=passage.ticker, accession=passage.accession, section=passage.section,
+        label=f"{passage.company} {passage.form}, {kind} ended {end_date}",
+        section_title=passage.section_title, start=start, end=end, source_url=passage.source_url,
+    )  # fmt: skip
+
+
+def _direct_figure(conn: Conn, question: str, scope: Scope) -> AnswerResult | None:
+    """A question for one reported figure is answered by the figure. No model involved."""
+    name = scope.concept or ""
+    filing = scope.filings[0]
+    held = fin.load_facts(conn, BY_TICKER[filing.ticker].cik, fin.CONCEPTS[name])
+    found = _figures(held, name, filing, scope.length)
+    if not found:
+        return None
+    view = fin.view(found[0])
+    before = fin.year_earlier(held, found[0]) if GROWTH.search(question) else None
+    if GROWTH.search(question) and before is None:
+        return None
+    verb = "were" if name.endswith("s") and not name.endswith("ss") else "was"
+    when = view.period if found[0].length == "instant" else f"for the {view.period}"
+    owner = f"{view.company}'" if view.company.endswith("s") else f"{view.company}'s"
+    shown = view.display.removesuffix(" per share") if "per share" in name else view.display
+    claims = [ClaimView(text=f"{owner} {name} {verb} {shown} {when}.", facts=[view])]
+    if before and (change := fin.change(before, found[0])):
+        earlier = fin.view(before)
+        percent = f", or {change.percent}" if change.percent else ""
+        claims.append(ClaimView(
+            text=f"That is a change of {change.difference}{percent} from {earlier.display} for the"
+            f" {earlier.period}.", facts=[earlier, view], computed=True,
+        ))  # fmt: skip
+    return AnswerResult(status="answered", question=question, scope=scope.label, claims=claims)
+
+
+# --- saved answers ------------------------------------------------------------------------
+
+
+def _cache_key(conn: Conn, question: str, scope: Scope, ladder: Sequence[str]) -> str:
+    row = conn.execute("SELECT max(indexed_at)::text, count(*) FROM filings").fetchone()
+    embedded = conn.execute("SELECT count(*) FROM embeddings").fetchone()
+    parts = [
+        re.sub(r"\W+", " ", question.lower()).strip(), *sorted(scope.accessions), str(row),
+        str(embedded), PROMPT_VERSION, *ladder,
+    ]  # fmt: skip
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+
+
+def _load(conn: Conn, key: str) -> AnswerResult | None:
+    row = conn.execute("SELECT result FROM answers WHERE cache_key = %s", (key,)).fetchone()
+    if row is None:
+        return None
+    return AnswerResult.model_validate(row[0]).model_copy(update={"from_cache": True})
+
+
+def _save(conn: Conn, key: str, result: AnswerResult) -> None:
+    conn.execute(
+        "INSERT INTO answers (cache_key, question, result, model, prompt_version)"
+        " VALUES (%s, %s, %s, %s, %s) ON CONFLICT (cache_key) DO NOTHING",
+        (key, result.question, result.model_dump_json(), result.model, result.prompt_version),
+    )
+    conn.commit()

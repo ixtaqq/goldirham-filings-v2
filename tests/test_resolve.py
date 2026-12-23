@@ -1,0 +1,80 @@
+"""Working out which filings a question means, on the 11 real filings in the fixture."""
+
+from datetime import date
+
+import pytest
+
+from filings import facts as fin
+from filings.resolve import is_plain_figure, resolve
+from filings.search import load_filings
+
+
+@pytest.fixture(scope="module")
+def filings(loaded):
+    from filings import db
+
+    with db.connect(loaded) as conn:
+        return load_filings(conn)
+
+
+@pytest.mark.parametrize(("question", "kind", "found"), [
+    ("What was NVIDIA's revenue for the quarter ended July 26, 2026?", "figure",
+     [("NVDA", "10-Q", "2026-07-26")]),
+    ("What was NVDA's revenue in Q2 fiscal 2027?", "figure", [("NVDA", "10-Q", "2026-07-26")]),
+    ("What was Micron's net income in fiscal 2025?", "figure", [("MU", "10-K", "2025-08-28")]),
+    ("What changed in Microsoft's risk factors since last year?", "comparison",
+     [("MSFT", "10-K", "2025-06-30"), ("MSFT", "10-K", "2026-06-30")]),
+    ("What changed in Microsoft's risk factors between its fiscal 2025 and fiscal 2026 10-Ks?",
+     "comparison", [("MSFT", "10-K", "2025-06-30"), ("MSFT", "10-K", "2026-06-30")]),
+    ("What are AMD's risk factors in its latest 10-Q?", "text", [("AMD", "10-Q", "2026-06-27")]),
+])  # fmt: skip
+def test_the_right_filings_are_chosen(filings, question, kind, found):
+    scope = resolve(question, filings)
+    assert (scope.status, scope.kind) == ("ok", kind)
+    assert [(f.ticker, f.form, str(f.period_end)) for f in scope.filings] == found
+
+
+@pytest.mark.parametrize("question", [
+    "What was NVIDIA's revenue in fiscal 2019?",
+    "What was Micron's revenue for the quarter ended May 30, 2019?",
+    "What did Broadcom say about VMware in its latest 10-K?",
+    "What is NVIDIA's revenue forecast for fiscal 2029?",
+])  # fmt: skip
+def test_a_period_nobody_filed_is_declined(filings, question):
+    assert resolve(question, filings).status == "not_filed"
+
+
+def test_a_fourth_quarter_is_declined_and_offers_the_year(filings):
+    scope = resolve("What was NVIDIA's revenue in the fourth quarter of fiscal 2026?", filings)
+    assert scope.status == "not_filed"
+    assert "10-K for the year ended January 25, 2026" in scope.message
+
+
+def test_a_question_without_a_company_asks_which(filings):
+    assert resolve("How much was revenue last quarter?", filings).status == "needs_company"
+    # Ordinary words aren't companies: "meta" in lower case, or "mu" inside a sentence.
+    assert resolve("What are the meta risks here?", filings).status == "needs_company"
+
+
+def test_segment_figures_are_not_answered_with_the_company_total(filings):
+    for question in ("What was NVIDIA's Data Center revenue last quarter?",
+                     "What was NVIDIA's revenue from China in its latest 10-Q?"):  # fmt: skip
+        assert not is_plain_figure(question, resolve(question, filings))
+
+
+def test_periods_and_lengths_pick_the_right_figure(conn):
+    held = fin.load_facts(conn, 6951, fin.CONCEPTS["revenue"])
+    end = date(2026, 7, 26)
+    quarter = fin.pick(held, "revenue", end, "quarter")
+    nine = fin.pick(held, "revenue", end, "nine months")
+    assert [f.length for f in quarter + nine] == ["quarter", "nine months"]
+    assert quarter[0].value < nine[0].value
+    assert fin.change(quarter[0], nine[0]) is None
+
+
+def test_figures_are_shown_exactly():
+    from decimal import Decimal
+
+    assert fin.display_value(Decimal(96_221_000_000), "USD") == "$96,221 million"
+    assert fin.display_value(Decimal(-1_234_567), "USD") == "-$1,234,567"
+    assert fin.display_value(Decimal("24.67"), "USD/shares") == "$24.67 per share"

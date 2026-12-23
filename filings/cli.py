@@ -1,0 +1,245 @@
+"""The owner's command line: load, embed, ask, evaluate. Run `filings --help`."""
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import httpx
+
+from filings import evaluate as ev
+from filings.ai.catalogue import fetch_catalogue, problems
+from filings.ai.gateway import Gateway
+from filings.answer import AnswerResult, answer
+from filings.companies import BY_TICKER, COMPANIES
+from filings.config import Settings, settings
+from filings.coverage import coverage
+from filings.db import Conn, connect, migrate
+from filings.edgar import Edgar
+from filings.embed import QueryEmbedder, embed_pending
+from filings.errors import FilingsError
+from filings.ingest import check_ciks, ingest_company, store_companies
+
+EXAMPLES = Path("evals/examples.json")
+QUALIFY_QUESTIONS = 20
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="filings", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor", help="check settings, services, CIKs and models")
+    commands.add_parser("migrate", help="create or update the database tables")
+    add = commands.add_parser("ingest", help="index new filings and figures")
+    add.add_argument("tickers", nargs="*", type=str.upper)
+    commands.add_parser("embed", help="embed passages until done or out of today's quota")
+    ask = commands.add_parser("ask", help="answer one question")
+    ask.add_argument("question")
+    ask.add_argument("--model", help="use only this model, as provider:id")
+    commands.add_parser("coverage", help="list what is indexed")
+    commands.add_parser("models", help="check that configured models are still free")
+    commands.add_parser("examples", help="write the saved example answers")
+    commands.add_parser("purge", help="delete saved questions older than 30 days")
+    test = commands.add_parser("eval", help="measure retrieval or answers")
+    test.add_argument("kind", choices=["retrieval", "run", "judge", "score"])
+    test.add_argument("--questions", type=Path, default=Path("evals/dev-v1.jsonl"))
+    test.add_argument("--model", help="the one model to test, as provider:id")
+    test.add_argument("--name", default="", help="names the saved run")
+    test.add_argument("--limit", type=int, default=QUALIFY_QUESTIONS)
+    args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        return _run(args, settings())
+    except FilingsError as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+def _run(args: argparse.Namespace, config: Settings) -> int:
+    if args.command == "doctor":
+        return _doctor(config)
+    if args.command == "models":
+        return _models(config)
+    if args.command == "migrate":
+        with connect(config.database_url_direct.get_secret_value() or None) as conn:
+            print("Applied:", ", ".join(migrate(conn)) or "nothing new")
+        return 0
+    with connect() as conn:
+        if args.command == "ingest":
+            return _ingest(conn, config, args.tickers)
+        if args.command == "embed":
+            report = embed_pending(conn, Gateway(conn, config))
+            print(f"Embedded {report.done} passages in {report.requests} requests.")
+            if report.stopped:
+                print(f"{report.stopped} {report.left} passages left. Run again to resume.")
+            return 0
+        if args.command == "ask":
+            models = [args.model] if args.model else None
+            show(answer(conn, Gateway(conn, config), args.question, models=models))
+        elif args.command == "coverage":
+            found = coverage(conn, config.embedding_model)
+            for company in found.companies:
+                print(f"{company.ticker:6}{len(company.filings):3} filings"
+                      f"{company.passages:7} passages{company.embedded:7} embedded")  # fmt: skip
+            print("\n".join(found.gaps))
+        elif args.command == "examples":
+            return _examples(conn, config)
+        elif args.command == "purge":
+            print(purge(conn))
+        elif args.command == "eval":
+            return _eval(conn, config, args)
+    return 0
+
+
+def _doctor(config: Settings) -> int:
+    failures = 0
+
+    def report(name: str, problem: str = "") -> None:
+        nonlocal failures
+        failures += bool(problem)
+        print(f"{'FAIL' if problem else 'ok':5}{name}{': ' + problem if problem else ''}")
+
+    try:
+        with connect() as conn:
+            row = conn.execute("SELECT count(*) FROM filings").fetchone()
+        report(f"database, {row[0] if row else 0} filings")
+    except Exception as error:
+        report("database", str(error).splitlines()[0])
+    try:
+        wrong = check_ciks(Edgar(config.sec_contact))
+        report("SEC access and company CIKs", "; ".join(wrong))
+    except FilingsError as error:
+        report("SEC access", str(error))
+    report("OpenRouter key", "" if config.openrouter_api_key.get_secret_value() else "not set")
+    groq = bool(config.groq_api_key.get_secret_value())
+    if groq and not config.groq_has_no_billing:
+        report("Groq", "GROQ_HAS_NO_BILLING isn't true, so Groq is never called")
+    else:
+        report("Groq key" if groq else "Groq key (optional, not set)")
+    secret = config.session_secret.get_secret_value()
+    report("session secret", "" if len(secret) >= 32 else "needs at least 32 characters")
+    try:
+        failures += _models(config)
+    except httpx.HTTPError as error:
+        report("model catalogue", type(error).__name__)
+    return min(failures, 1)
+
+
+def _models(config: Settings) -> int:
+    """Used by the daily job, which opens an issue when this fails."""
+    named = [*config.answer_models, config.judge_model, config.embedding_model]
+    models = sorted({m.removeprefix("openrouter:") for m in named if m.startswith("openrouter:")})
+    with httpx.Client() as http:
+        found = problems(models, fetch_catalogue(http), datetime.now(UTC).date())
+    print("\n".join(found) or f"All {len(models)} OpenRouter models are listed and free.")
+    return 1 if found else 0
+
+
+def _ingest(conn: Conn, config: Settings, tickers: Sequence[str]) -> int:
+    unknown = [t for t in tickers if t not in BY_TICKER]
+    if unknown:
+        raise FilingsError(f"Not covered: {', '.join(unknown)}.")
+    edgar = Edgar(config.sec_contact)
+    if wrong := check_ciks(edgar):
+        raise FilingsError("Company numbers don't match SEC's list. " + "; ".join(wrong))
+    store_companies(conn)
+    failed = []
+    for company in COMPANIES:
+        if tickers and company.ticker not in tickers:
+            continue
+        try:
+            report = ingest_company(conn, edgar, company)
+        except FilingsError as error:
+            conn.rollback()
+            failed.append(f"{company.ticker}: {error}")
+            continue
+        conn.commit()
+        failed += report.failed
+        print(f"{company.ticker}: {len(report.added)} added, {report.unchanged} unchanged")
+    print("\n".join(failed))
+    return 1 if failed else 0
+
+
+def _examples(conn: Conn, config: Settings) -> int:
+    """Save only real results. A question that can't be answered today is left out."""
+    gateway = Gateway(conn, config)
+    kept: list[AnswerResult] = []
+    for question in json.loads(EXAMPLES.read_text(encoding="utf-8")):
+        result = answer(conn, gateway, question, purpose="eval")
+        print(f"{result.status:12} {question}")
+        shows_changes = result.comparison is not None and result.status in ("quota", "unavailable")
+        if result.status in ("answered", "partial", "declined") or shows_changes:
+            kept.append(result)
+    with conn.transaction():
+        conn.execute("UPDATE answers SET is_example = false WHERE is_example")
+        for result in kept:
+            conn.execute(
+                "INSERT INTO answers (cache_key, question, result, model, prompt_version,"
+                " is_example) VALUES (%s, %s, %s, %s, %s, true) ON CONFLICT (cache_key) DO UPDATE"
+                " SET result = excluded.result, is_example = true, created_at = now()",
+                (f"example:{result.question}", result.question, result.model_dump_json(),
+                 result.model, result.prompt_version),
+            )  # fmt: skip
+    print(f"Saved {len(kept)} examples.")
+    return 0
+
+
+def purge(conn: Conn) -> str:
+    """Delete visitors' questions after 30 days, as the site promises."""
+    answers = conn.execute(
+        "DELETE FROM answers WHERE NOT is_example AND created_at < now() - interval '30 days'"
+    ).rowcount
+    limits = conn.execute(
+        "DELETE FROM rate_limits WHERE window_start < now() - interval '2 days'"
+    ).rowcount
+    conn.commit()
+    return f"Deleted {answers} old questions and {limits} old request counts."
+
+
+def _eval(conn: Conn, config: Settings, args: argparse.Namespace) -> int:
+    questions = ev.load_questions(args.questions)
+    gateway = Gateway(conn, config)
+    if args.kind == "retrieval":
+        embedder = QueryEmbedder(conn, gateway, "eval")
+        find = ev.finder(conn, config.embedding_model, embedder)
+        score, rows = ev.score_retrieval(conn, questions, find)
+        print(score.model_dump_json(indent=2))
+        for row in rows:
+            if row.recall_at_10 < 1:
+                print(f"  missed {row.id}: {row.recall_at_10:.2f}, searched {row.scope[:90]}")
+        return 0
+    name = args.name or f"{date.today()}-{(args.model or 'ladder').replace('/', '_')}"
+    path = Path("evals/runs") / f"{name.replace(':', '_')}.jsonl"
+    if args.kind == "run":
+        chosen = questions[: args.limit] if args.limit else questions
+        return 0 if ev.run_answers(conn, gateway, chosen, path, args.model) else 2
+    rows_run = ev.load_run(path)
+    if args.kind == "judge":
+        return 0 if ev.judge(gateway, rows_run, path.with_suffix(".judge.jsonl")) else 2
+    print(ev.score_answers(conn, rows_run, questions).model_dump_json(indent=2))
+    return 0
+
+
+def show(result: AnswerResult) -> None:
+    print(f"[{result.status}] {result.message}".rstrip())
+    for claim in result.claims:
+        print(f"\n- {claim.text}")
+        for quote in claim.quotes:
+            print(f'    "{quote.text}"\n    {quote.label}, {quote.section_title}')
+        for fact in claim.facts:
+            print(f"    Reported: {fact.display}, {fact.period}, {fact.form} {fact.accession}")
+    for item in result.not_found:
+        print(f"\nNot found: {item}")
+    for fact in result.nearest_facts:
+        print(f"  Reported instead: {fact.display}, {fact.period}")
+    for passage in result.closest:
+        print(f"  Closest: {passage.company} {passage.form} {passage.period_end},"
+              f" {passage.section_title}: {passage.text[:120]!r}")  # fmt: skip
+    if result.model:
+        print(f"\nWritten by {result.model} in {result.chat_calls} calls.")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

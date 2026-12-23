@@ -1,0 +1,61 @@
+[project]
+name = "goldirham-filings-v2"
+version = "0.1.0"
+description = "Answers about SEC filings where every sentence opens the words that support it"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "cryptography>=51",
+  "fastapi>=0.168",
+  "httpx>=0.29",
+  "mcp>=2.4,<3",
+  "numpy>=2",
+  "psycopg[binary]>=3.3",
+  "pydantic>=2.14",
+  "pydantic-settings>=2",
+  "rapidfuzz>=4",
+  "selectolax>=1.0",
+]
+
+[dependency-groups]
+dev = [
+  "hypothesis>=6.177",
+  "mypy>=2.5",
+  "pytest>=9",
+  "pytest-xdist>=3",
+  "ruff>=0.17",
+  "uvicorn>=0.30",
+]
+
+[project.scripts]
+filings = "filings.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["filings"]
+
+[tool.vercel]
+entrypoint = "filings.api:app"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "S", "PLE", "PT"]
+ignore = ["RUF001", "RUF002", "RUF003", "S608", "SIM905"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S603", "S607"]
+
+[tool.mypy]
+strict = true
+packages = ["filings"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["db: needs a Postgres address in TEST_DATABASE_URL"]

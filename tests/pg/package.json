@@ -1,0 +1,12 @@
+{
+  "name": "filings-test-database",
+  "private": true,
+  "type": "module",
+  "description": "Postgres with pgvector for local tests, with nothing to install but Node. CI uses a real Postgres server.",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite-pgvector": "0.1.3",
+    "@electric-sql/pglite-socket": "0.3.4"
+  }
+}
