@@ -1,5 +1,6 @@
 """A polite client for SEC EDGAR: named contact, limited rate, SEC addresses only."""
 
+import re
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -8,7 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from filings.errors import FilingsError, Unavailable
+from filings.errors import FilingsError, NotFound, Unavailable
 
 Form = Literal["10-K", "10-Q"]
 FORMS: tuple[Form, ...] = ("10-K", "10-Q")
@@ -62,6 +63,8 @@ class Edgar:
                 reason = f"HTTP {response.status_code}"
                 if response.status_code == 403:
                     raise Unavailable("SEC refused the request. Check SEC_CONTACT in .env.")
+                if response.status_code == 404:
+                    raise NotFound(f"SEC has nothing at {url} (HTTP 404).")
                 if response.status_code not in (429, 500, 502, 503, 504):
                     break
             time.sleep(2**attempt)
@@ -79,6 +82,20 @@ class Edgar:
 
     def company_facts(self, cik: int) -> dict[str, Any]:
         return self.json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json")
+
+    def labels(self, filing: FilingRef, html: str) -> str:
+        """The file that names what a filing tags. Microsoft keeps the names in its schema.
+        Empty when there is neither, so a figure still loads under its tag's own words."""
+        schema = re.search(r'schemaRef\b[^>]*href="([\w.-]+)\.xsd"', html)
+        if schema is None:
+            return ""
+        folder = filing.url.rsplit("/", 1)[0]
+        for name in (f"{schema[1]}_lab.xml", f"{schema[1]}.xsd"):
+            try:
+                return self.get(f"{folder}/{name}").decode("utf-8", errors="replace")
+            except NotFound:
+                continue
+        return ""
 
     def tickers(self) -> dict[str, int]:
         body = self.json("https://www.sec.gov/files/company_tickers.json")

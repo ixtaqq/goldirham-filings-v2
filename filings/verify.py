@@ -12,6 +12,7 @@ from decimal import Decimal
 
 from filings.companies import COMPANIES
 from filings.facts import Fact, Length
+from filings.parts import PartFact, find_part, mistaken_whole
 from filings.resolve import CHANGE, DATE, FISCAL_YEAR, LENGTHS, QUARTER, _parse_date, _year
 from filings.search import Passage
 
@@ -107,6 +108,8 @@ class Evidence:
     one_sided: frozenset[str] = frozenset()
     # Whether a cited figure may be typed out. Our own model must use its reference instead.
     typed_figures: bool = False
+    # Segment and product figures of the filings in scope, with every name each part goes by.
+    parts: tuple[PartFact, ...] = ()
 
 
 def _flatten(text: str) -> tuple[str, list[int]]:
@@ -231,6 +234,7 @@ def check(claim: Claim, evidence: Evidence) -> Checked:
         problems += _check_periods(claim.text, quotes, passages, facts)
         problems += _check_lengths(claim.text, passages, facts, evidence)
         problems += _check_company(claim.text, quotes, passages, facts)
+        problems += _check_parts(claim.text, facts, evidence)
         problems += _check_scope(passages, facts, evidence)
         one_sided = any(q.passage_id in evidence.one_sided for q in claim.quotes)
         problems += _check_both_sides(claim.text, quotes, passages, facts, evidence, one_sided)
@@ -344,6 +348,22 @@ def _check_company(
         ]  # fmt: skip
         return [f"The evidence doesn't mention {c.name}." for c in strangers]
     return [f"The evidence is from another company, not {named[0].name}."]
+
+
+def _check_parts(text: str, facts: Sequence[Fact], evidence: Evidence) -> list[str]:
+    """AWS's revenue isn't Amazon's, and Amazon's isn't AWS's."""
+    named = find_part(text, evidence.parts)
+    keys = {key for fits in named.parts for key in fits} if named else set()
+    problems = []
+    for fact in (f for f in facts if f.part):
+        bare = replace(fact, part="", label="")
+        if not any(
+            p.key in keys and replace(p.fact, part="", label="") == bare for p in evidence.parts
+        ):
+            problems.append(f"{fact.part} is one part of the company. The claim must name it.")
+    if part := mistaken_whole(text, evidence.parts, facts):
+        problems.append(f"That figure is the whole company's, not {part}'s.")
+    return problems
 
 
 def _check_scope(

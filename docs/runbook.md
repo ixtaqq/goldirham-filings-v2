@@ -11,7 +11,7 @@ These need accounts or decisions that only the owner can make.
    - [Groq key](https://console.groq.com/keys), optional. Set `GROQ_HAS_NO_BILLING=true` only if the account has no payment method.
    - `SESSION_SECRET` and `PROXY_TOKEN`: two different random strings.
 2. **Check them:** `uv run filings doctor`. It also compares every company number with SEC's list.
-3. **First load:** `uv run filings migrate`, then `uv run filings ingest NVDA`. The parser has only seen saved text and small test pages, so read a few sections against the real filing before loading the rest. Done on 2026-12-23 for all 12 companies.
+3. **First load:** `uv run filings migrate`, then `uv run filings ingest NVDA`. The parser has only seen saved text and small test pages, so read a few sections against the real filing before loading the rest. Done on 2026-12-23 for all 12 companies. `ingest` also reads the figures for segments and products. After an update to that reader, it fetches each filing again but keeps its passages and vectors.
 4. **Search by meaning.** Cloudflare turns passages and questions into vectors. Without its key, search uses words only.
    - Make a free account at [dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up). Don't add a payment card or a paid plan. On the free plan, a used-up day gives an error, never a charge.
    - Open **Workers AI**, choose **Use REST API**, then **Create a Workers AI API Token**, then **Create API Token**. Copy the token straight away, because it may not be shown again. The **Account ID** is on the same page: 32 characters, only 0-9 and a-f. The token is longer and starts with `cf`.

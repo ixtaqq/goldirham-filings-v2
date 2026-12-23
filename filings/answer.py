@@ -26,6 +26,7 @@ from filings.db import Conn
 from filings.embed import QueryEmbedder
 from filings.errors import FilingsError, QuotaSpent, Unavailable
 from filings.facts import Fact, FactView, Length
+from filings.parts import Asked, PartFact, find_part, load_parts
 from filings.resolve import GROWTH, Filing, Scope, is_plain_figure, resolve
 from filings.search import Mode, Passage, get_passage, load_filings, search
 from filings.verify import (
@@ -173,6 +174,7 @@ class Bundle:
     references: dict[str, tuple[Fact, ...]] = field(default_factory=dict)
     one_sided: set[str] = field(default_factory=set)
     notes: dict[str, str] = field(default_factory=dict)
+    parts: list[PartFact] = field(default_factory=list)  # of every filing in scope
     mode: Mode | None = None
 
     def add_passage(self, passage: Passage, note: str = "", one_sided: bool = False) -> str:
@@ -232,6 +234,12 @@ def answer_events(
     yield "finding"
     filings = load_filings(conn)
     scope = resolve(question, filings)
+    parts = load_parts(conn, scope.accessions)
+    asked = find_part(question, parts)
+    if asked and asked.concept is None:
+        asked = None  # "What does it say about AWS?" asks for words, not a figure
+    elif asked and asked.concept != scope.concept:
+        scope = resolve(question, filings, asked.concept)
     if scope.status != "ok":
         yield AnswerResult(
             status="needs_company" if scope.status == "needs_company" else "declined",
@@ -244,7 +252,9 @@ def answer_events(
         yield AnswerResult(status="declined", question=question,
                            message=f"No {names} filings are indexed yet.")  # fmt: skip
         return
-    if is_plain_figure(question, scope) and (direct := _direct_figure(conn, question, scope)):
+    plain = is_plain_figure(asked.rest if asked else question, scope)
+    plain = plain and not (asked and asked.whole_too)
+    if plain and (direct := _direct_figure(conn, question, scope, asked, parts)):
         yield direct
         return
 
@@ -254,10 +264,10 @@ def answer_events(
         yield saved
         return
 
-    if is_plain_figure(question, scope) and (others := _other_lengths(conn, scope)):
+    if plain and (others := _other_lengths(conn, scope, asked, parts)):
         yield AnswerResult(
             status="declined", question=question, scope=scope.label, nearest_facts=others,
-            message=f"{others[0].company} doesn't report {scope.concept} for the {scope.length}"
+            message=f"{others[0].company} doesn't report {others[0].name} for the {scope.length}"
             " on its own in that filing. This is what it reports.",
         )  # fmt: skip
         return
@@ -269,11 +279,13 @@ def answer_events(
     except QuotaSpent as error:
         blocked = error
     embedder = None if blocked else QueryEmbedder(conn, gateway, purpose)
-    bundle, link = _gather(conn, question, scope, embedder, gateway.config.embedding_model)
+    bundle, link = _gather(
+        conn, question, scope, embedder, gateway.config.embedding_model, asked, parts
+    )
     base = AnswerResult(
         status="declined", question=question, scope=scope.label, comparison=link,
         search_mode=bundle.mode, closest=list(bundle.passages.values())[:3],
-        nearest_facts=_other_lengths(conn, scope),
+        nearest_facts=_other_lengths(conn, scope, asked, parts),
     )  # fmt: skip
     yield "reading"
     writer = _Writer(gateway, purpose, ladder, question, scope, bundle)
@@ -469,14 +481,15 @@ def describe(
 
 
 def _gather(
-    conn: Conn, question: str, scope: Scope, embedder: QueryEmbedder | None, model: str
-) -> tuple[Bundle, ComparisonLink | None]:
-    bundle = Bundle()
+    conn: Conn, question: str, scope: Scope, embedder: QueryEmbedder | None, model: str,
+    asked: Asked | None, parts: list[PartFact],
+) -> tuple[Bundle, ComparisonLink | None]:  # fmt: skip
+    bundle = Bundle(parts=parts)
     link = None
     if scope.kind == "comparison" and scope.topics and len(scope.filings) == 2:
         link = _add_changes(conn, scope, scope.topics[0], bundle)
     if scope.concept:
-        _add_facts(conn, scope, scope.concept, bundle, growth=bool(GROWTH.search(question)))
+        _add_facts(conn, scope, scope.concept, bundle, asked, bool(GROWTH.search(question)))
     if link is None or len(bundle.passages) < 4:
         found = search(conn, question, scope, k=PASSAGES, model=model, query_vector=embedder)
         bundle.mode = found.mode
@@ -516,35 +529,54 @@ def _figures(held: Sequence[Fact], name: str, filing: Filing, length: Length | N
     return found
 
 
-def _other_lengths(conn: Conn, scope: Scope) -> list[FactView]:
+def _held(
+    conn: Conn, filing: Filing, name: str, asked: Asked | None, parts: Sequence[PartFact]
+) -> list[list[list[Fact]]]:
+    """The figures a question can mean: the whole company's, or those of each part it names."""
+    if asked is None:
+        concepts = fin.CONCEPTS.get(name.lower(), (name,))
+        return [[fin.load_facts(conn, BY_TICKER[filing.ticker].cik, concepts)]]
+    return asked.among([p for p in parts if p.fact.accession == filing.accession])
+
+
+def _other_lengths(
+    conn: Conn, scope: Scope, asked: Asked | None, parts: Sequence[PartFact]
+) -> list[FactView]:
     """What is reported when the length asked for isn't, such as six months, not the quarter."""
     if not scope.concept or not scope.length or len(scope.filings) != 1:
         return []
     filing = scope.filings[0]
-    held = fin.load_facts(conn, BY_TICKER[filing.ticker].cik, fin.CONCEPTS[scope.concept])
-    if fin.pick(held, scope.concept, filing.period_end, scope.length):
-        return []
-    return [fin.view(f) for f in fin.pick(held, scope.concept, filing.period_end, None)][:2]
+    others: list[Fact] = []
+    for held in (h for group in _held(conn, filing, scope.concept, asked, parts) for h in group):
+        if fin.pick(held, scope.concept, filing.period_end, scope.length):
+            return []
+        others += fin.pick(held, scope.concept, filing.period_end, None)
+    return [fin.view(f) for f in others][:2]
 
 
-def _add_facts(conn: Conn, scope: Scope, name: str, bundle: Bundle, growth: bool = False) -> None:
-    """The figure for each filing in scope, at that filing's own period end."""
+def _add_facts(
+    conn: Conn, scope: Scope, name: str, bundle: Bundle, asked: Asked | None = None,
+    growth: bool = False,
+) -> None:  # fmt: skip
+    """The figure for each filing in scope, at that filing's own period end. A part's figure
+    comes after the company's, so both are there to tell apart."""
     newest: dict[str, Filing] = {}
     for filing in sorted(scope.filings, key=lambda f: f.period_end):
         newest[filing.ticker] = filing
     chosen = scope.filings if scope.narrowed else list(newest.values())
-    concepts = fin.CONCEPTS.get(name.lower(), (name,))
-    by_company: dict[str, list[Fact]] = {}
+    series: dict[tuple[str, str], list[Fact]] = {}
     for filing in sorted(chosen, key=lambda f: f.period_end)[-12:]:
-        held = fin.load_facts(conn, BY_TICKER[filing.ticker].cik, concepts)
-        for fact in _figures(held, name, filing, scope.length)[:2]:
-            bundle.add_fact(fact)
-            if growth and len(chosen) == 1 and (before := fin.year_earlier(held, fact)):
-                bundle.add_fact(before)
-                bundle.add_change(before, fact)
-            by_company.setdefault(filing.ticker, []).append(fact)
-    for series in by_company.values():
-        for old, new in pairwise(series):
+        groups = _held(conn, filing, name, None, ())
+        groups += _held(conn, filing, name, asked, bundle.parts) if asked else []
+        for held in (h for group in groups for h in group):
+            for fact in _figures(held, name, filing, scope.length)[:2]:
+                bundle.add_fact(fact)
+                if growth and len(chosen) == 1 and (before := fin.year_earlier(held, fact)):
+                    bundle.add_fact(before)
+                    bundle.add_change(before, fact)
+                series.setdefault((filing.ticker, fact.part), []).append(fact)
+    for line in series.values():
+        for old, new in pairwise(line):
             if old.period_end < new.period_end:
                 bundle.add_change(old, new)
 
@@ -565,8 +597,9 @@ def _fetch(
         for passage in search(conn, request.query[:300], narrowed, k=4).passages:
             bundle.add_passage(passage)
     elif request.tool == "fact":
-        if name := fin.name_concept(request.query):
-            _add_facts(conn, narrowed, name, bundle)
+        asked = find_part(request.query, bundle.parts)
+        if name := (asked and asked.concept) or fin.name_concept(request.query):
+            _add_facts(conn, narrowed, name, bundle, asked)
     elif request.tool == "passage" and request.passage_id in bundle.passages:
         near = bundle.passages[request.passage_id]
         bundle.add_passage(
@@ -579,11 +612,12 @@ def _fetch(
 
 def _evidence(conn: Conn, scope: Scope, bundle: Bundle) -> Evidence:
     accessions = sorted({p.accession for p in bundle.passages.values()})
+    of_parts = [p.fact for p in bundle.parts if p.fact.accession in accessions]
     return Evidence(
         passages=bundle.passages, references=bundle.references,
-        filing_facts=tuple(fin.facts_in_filing(conn, accessions)), length=scope.length,
+        filing_facts=(*fin.facts_in_filing(conn, accessions), *of_parts), length=scope.length,
         compares_filings=scope.kind == "comparison", accessions=frozenset(scope.accessions),
-        one_sided=frozenset(bundle.one_sided),
+        one_sided=frozenset(bundle.one_sided), parts=tuple(bundle.parts),
     )  # fmt: skip
 
 
@@ -654,38 +688,54 @@ def quote_view(passage: Passage, start: int, end: int, text: str) -> QuoteView:
     )  # fmt: skip
 
 
-def _direct_figure(conn: Conn, question: str, scope: Scope) -> AnswerResult | None:
+def _direct_figure(
+    conn: Conn, question: str, scope: Scope, asked: Asked | None, parts: Sequence[PartFact]
+) -> AnswerResult | None:
     """A question for one reported figure is answered by the figure. No model involved."""
     name = scope.concept or ""
     filing = scope.filings[0]
-    held = fin.load_facts(conn, BY_TICKER[filing.ticker].cik, fin.CONCEPTS[name])
-    found = _figures(held, name, filing, scope.length)
-    if not found:
-        return None
-    view = fin.view(found[0])
-    before = fin.year_earlier(held, found[0]) if GROWTH.search(question) else None
-    if GROWTH.search(question) and before is None:
-        return None
+    claims: list[ClaimView] = []
+    for group in _held(conn, filing, name, asked, parts):
+        found = [(h, f[0]) for h in group if (f := _figures(h, name, filing, scope.length))]
+        if not found:
+            return None  # one of the parts asked about has no such figure
+        for held, fact in found:
+            before = fin.year_earlier(held, fact) if GROWTH.search(question) else None
+            if GROWTH.search(question) and before is None:
+                return None
+            claims += _state(name, fact, before)
+    return AnswerResult(status="answered", question=question, scope=scope.label, claims=claims)
+
+
+def _state(name: str, fact: Fact, before: Fact | None) -> list[ClaimView]:
+    """The figure in a sentence, and how it changed when that was asked."""
+    view = fin.view(fact)
     verb = "were" if name.endswith("s") and not name.endswith("ss") else "was"
-    when = view.period if found[0].length == "instant" else f"for the {view.period}"
+    when = view.period if fact.length == "instant" else f"for the {view.period}"
     owner = f"{view.company}'" if view.company.endswith("s") else f"{view.company}'s"
+    # "Intel Foundry" already says whose it is.
+    if any(view.part.startswith(alias) for alias in BY_TICKER[view.ticker].aliases):
+        owner = ""
     shown = view.display.removesuffix(" per share") if "per share" in name else view.display
-    claims = [ClaimView(text=f"{owner} {name} {verb} {shown} {when}.", facts=[view])]
-    if before and (change := fin.change(before, found[0])):
+    text = f"{owner} {view.name if view.part else name} {verb} {shown} {when}.".strip()
+    claims = [ClaimView(text=text, facts=[view])]
+    if before and (change := fin.change(before, fact)):
         earlier = fin.view(before)
         percent = f", or {change.percent}" if change.percent else ""
         claims.append(ClaimView(
             text=f"That is a change of {change.difference}{percent} from {earlier.display} for the"
             f" {earlier.period}.", facts=[earlier, view], computed=True,
         ))  # fmt: skip
-    return AnswerResult(status="answered", question=question, scope=scope.label, claims=claims)
+    return claims
 
 
 # --- saved answers ------------------------------------------------------------------------
 
 
 def _cache_key(conn: Conn, question: str, scope: Scope, ladder: Sequence[str]) -> str:
-    row = conn.execute("SELECT max(indexed_at)::text, count(*) FROM filings").fetchone()
+    row = conn.execute(
+        "SELECT max(indexed_at)::text, count(*), count(parts_version) FROM filings"
+    ).fetchone()
     embedded = conn.execute("SELECT count(*) FROM embeddings").fetchone()
     parts = [
         re.sub(r"\W+", " ", question.lower()).strip(), *sorted(scope.accessions), str(row),

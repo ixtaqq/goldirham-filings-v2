@@ -26,6 +26,7 @@ from filings.errors import FilingsError
 from filings.ingest import (
     check_ciks,
     import_corpus,
+    import_parts,
     ingest_company,
     refresh_facts,
     store_companies,
@@ -122,7 +123,9 @@ def _sample(conn: Conn) -> None:
     facts = json.loads(gzip.decompress((SAMPLE / "facts.json.gz").read_bytes()))
     for cik, body in facts.items():
         refresh_facts(conn, int(cik), body)
-    print(f"Loaded {len(ids)} passages and figures for {len(facts)} companies.")
+    parts = import_parts(conn, SAMPLE / "parts.json.gz")
+    print(f"Loaded {len(ids)} passages, figures for {len(facts)} companies and {parts} figures"
+          " for their parts.")  # fmt: skip
 
 
 def _doctor(config: Settings) -> int:
@@ -196,7 +199,8 @@ def _ingest(conn: Conn, config: Settings, tickers: Sequence[str]) -> int:
             continue
         conn.commit()
         failed += report.failed
-        print(f"{company.ticker}: {len(report.added)} added, {report.unchanged} unchanged")
+        print(f"{company.ticker}: {len(report.added)} added, {report.unchanged} unchanged,"
+              f" parts read from {len(report.parts)}")  # fmt: skip
     print("\n".join(failed))
     return 1 if failed else 0
 

@@ -2,6 +2,19 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: Read the figures for parts of a company from the filing itself
+
+SEC's company facts only cover whole companies, so "What was AWS revenue?" had no figure behind it. The filings do tag these numbers in their own HTML (inline XBRL). `filings/parts.py` reads them, and `part_facts` stores them apart from company figures, so one can't be picked up as the other.
+
+- **Checked on all 96 filings of all 12 companies:** 4,267 figures. Every value is in the filing's visible text. 3,910 of them have the part's name in the same table row or the 25 lines above. Another 268 belong to "Other" and similar names, which no question is matched to. The remaining 89 are in tables that put a short name in the column heading, or no name nearby.
+- **Only whole parts.** A figure for AWS in one country is left out. So is one tagged twice with different values.
+- **Names come from the filing's label file:** "AWS" and "Amazon Web Services" both work. Three names are added by hand: "Google Search", "YouTube", and the short column headings CCG and DCAI.
+- **One name can mean two figures.** KLA's PCB and Component Inspection is a segment ($242 million in the quarter ended September 30, 2026) and a product line ($168 million). The answer gives both and says which is which.
+- **A plain question gets the reported number without AI.** Anything more goes to the model with the part's figure beside the company's. A new check refuses a sentence that gives a part the whole company's figure, or the reverse.
+- **Practice questions:** of the 68, `lookup-020` (how much AWS sales grew) is now answered without AI: +36.8%, where the filing says 37%. `unanswerable-008` asked for a quarter that has since been filed, so it now asks about 2027. No answer score has been run on this yet.
+- **Not covered:** parts a company names but doesn't tag, such as Broadcom's AI revenue, and shares or percentages of the total.
+- **Loading it:** apply migration 0005 before this code goes live, then run `filings ingest`. It reads each filing once more, but keeps every passage and vector.
+
 ## 2026-12-24: AWS isn't Amazon
 
 Asked for AWS revenue in the quarter ended June 30, 2026, the live site gave all of Amazon's: $200,606 million. "Azure" gave all of Microsoft's. Both were stored as other names for the company, so nothing in the question looked unexplained. They are now stored as names of a part. They still show which company is meant, but the company's total no longer answers for them.

@@ -275,7 +275,7 @@ function Closest({ result }: { result: AnswerResult }) {
     <div className="closest">
       {facts.length > 0 && <h3>What it does report</h3>}
       {statements(facts).map((group) => (
-        <Statement key={group[0].accession + group[0].concept + group[0].period} facts={group} />
+        <Statement key={group[0].accession + group[0].name + group[0].period} facts={group} />
       ))}
       {passages.length > 0 && (
         <h3>{result.status === "changes" ? "The biggest changes" : "Closest passages"}</h3>

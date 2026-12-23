@@ -3,6 +3,7 @@
 export type FactView = {
   ticker: string;
   company: string;
+  part: string;
   name: string;
   concept: string;
   value: string;

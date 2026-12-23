@@ -15,13 +15,14 @@ from filings import search as find
 from filings.ai.gateway import Gateway
 from filings.changes import FilingComparison
 from filings.changes import compare_filings as compare_stored
-from filings.companies import BY_TICKER
+from filings.companies import BY_TICKER, Company
 from filings.config import settings
 from filings.coverage import Coverage, coverage
 from filings.db import Conn, connect
 from filings.embed import QueryEmbedder
 from filings.errors import FilingsError
 from filings.facts import FactView, Length
+from filings.parts import find_part, load_parts
 from filings.resolve import Scope, resolve
 from filings.search import Passage, SearchResult, load_filings
 from filings.verify import Claim, Evidence, Quote, check
@@ -129,10 +130,17 @@ def get_financial_fact(
     length: Annotated[
         Length | None, Field(description="Leave out to get every length reported")
     ] = None,
-) -> FactResult:
-    """Reported company-wide figures with unit, period, length and source filing.
+    part: Annotated[
+        str,
+        Field(max_length=80, description=(
+            "A segment or product, such as 'AWS' or 'Data Center'. Leave out for the whole company"
+        )),
+    ] = "",
+) -> FactResult:  # fmt: skip
+    """Reported figures with unit, period, length and source filing, for a whole company or
+    for one segment or product.
 
-    Values are exactly as reported. Segment figures aren't here: search for those."""
+    Values are exactly as reported, never added up."""
     company = BY_TICKER.get(ticker.upper())
     if company is None:
         raise ToolError(f"{ticker} isn't covered. Covered tickers: {', '.join(BY_TICKER)}.")
@@ -140,25 +148,45 @@ def get_financial_fact(
     if concept is None:
         raise ToolError(f"Use one of these names: {', '.join(fin.CONCEPTS)}.")
     with _session() as conn:
-        held = fin.load_facts(conn, company.cik, fin.CONCEPTS[concept])
         if period_end is None:
             newest = [f for f in load_filings(conn) if f.ticker == company.ticker]
             if not newest:
                 raise ToolError(f"{company.name} isn't indexed yet.")
             period_end = newest[0].period_end
-        found = fin.pick(held, concept, period_end, length)
+        lines = _reported(conn, company, concept, part, period_end)
+        found = [f for held in lines for f in fin.pick(held, concept, period_end, length)]
+        whose = f"{concept} for {part}" if part else concept
         note = ""
         if not found:
-            others = fin.pick(held, concept, period_end, None)
+            others = [f for held in lines for f in fin.pick(held, concept, period_end, None)]
             lengths = " and ".join(dict.fromkeys(f.length for f in others))
             note = (
                 f"No {length} figure is reported for a period ending {period_end}. Reported"
                 f" lengths: {lengths}."
                 if others
-                else f"{company.name} reported no {concept} for a period ending {period_end}."
+                else f"{company.name} reported no {whose} for a period ending {period_end}."
             )
             note += " Don't use another period's figure in its place."
         return FactResult(facts=[fin.view(f) for f in found], note=note)
+
+
+def _reported(
+    conn: Conn, company: Company, concept: str, part: str, period_end: date
+) -> list[list[fin.Fact]]:
+    """Figures to pick from: the whole company's, or a part's from the filing for that period."""
+    if not part:
+        return [fin.load_facts(conn, company.cik, fin.CONCEPTS[concept])]
+    held = load_parts(conn, [
+        f.accession for f in load_filings(conn)
+        if f.ticker == company.ticker and abs((f.period_end - period_end).days) <= 7
+    ])  # fmt: skip
+    if not held:
+        raise ToolError(f"No indexed {company.name} filing is for a period ending {period_end}.")
+    asked = find_part(part, held)
+    if asked is None:
+        names = ", ".join(sorted({p.names[0] for p in held}))
+        raise ToolError(f"{company.name} gives no figures for {part!r} there. It names: {names}.")
+    return [line for group in asked.among(held) for line in group]
 
 
 @mcp.tool(annotations=READ_ONLY, title="Compare filings")
@@ -189,6 +217,7 @@ class DraftFact(BaseModel):
     name: str = Field(max_length=80)
     period_end: date
     length: Length
+    part: str = Field(default="", max_length=80, description="The segment or product, if any")
 
 
 class DraftClaim(BaseModel):
@@ -241,19 +270,25 @@ def _check(conn: Conn, claims: list[DraftClaim], scope: Scope) -> dict[str, obje
             concept = fin.name_concept(fact.name)
             found: list[fin.Fact] = []
             if company and concept:
-                held = fin.load_facts(conn, company.cik, fin.CONCEPTS[concept])
-                found = fin.pick(held, concept, fact.period_end, fact.length)
+                lines = _reported(conn, company, concept, fact.part, fact.period_end)
+                found = [
+                    f for h in lines for f in fin.pick(h, concept, fact.period_end, fact.length)
+                ]
             if found:
                 references[f"F{len(references) + 1}"] = (found[0],)
             else:
                 missing.append(
-                    f"No reported {fact.length} figure for {fact.ticker} {fact.name} ending"
+                    f"No reported {fact.length} figure for {fact.ticker}"
+                    f"{' ' + fact.part if fact.part else ''} {fact.name} ending"
                     f" {fact.period_end}."
                 )
         accessions = sorted({p.accession for p in passages.values()})
+        cited = {f.accession for group in references.values() for f in group}
+        parts = load_parts(conn, sorted({*accessions, *cited}))
+        of_parts = [p.fact for p in parts if p.fact.accession in accessions]
         evidence = Evidence(
-            passages=passages, references=references,
-            filing_facts=tuple(fin.facts_in_filing(conn, accessions)), length=scope.length,
+            passages=passages, references=references, parts=tuple(parts),
+            filing_facts=(*fin.facts_in_filing(conn, accessions), *of_parts), length=scope.length,
             compares_filings=scope.kind == "comparison", typed_figures=True,
             accessions=frozenset(scope.accessions) if scope.narrowed else frozenset(),
         )  # fmt: skip

@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from filings.companies import BY_CIK
 from filings.db import Conn
@@ -87,6 +87,8 @@ class Fact:
     fiscal_year: int | None
     fiscal_period: str | None
     filed: date
+    # The segment or product it covers, such as "AWS". Empty for the whole company.
+    part: str = ""
 
     @property
     def days(self) -> int | None:
@@ -113,6 +115,7 @@ class FactView(BaseModel):
 
     ticker: str
     company: str
+    part: str = Field(default="", description="The segment or product, if not the whole company")
     name: str
     concept: str
     value: str
@@ -225,9 +228,11 @@ def _plain(value: Decimal) -> str:
 def view(fact: Fact) -> FactView:
     company = BY_CIK[fact.cik]
     names = [n for n, concepts in CONCEPTS.items() if fact.concept in concepts]
+    name = names[0] if names else fact.label
     folder = fact.accession.replace("-", "")
     return FactView(
-        ticker=company.ticker, company=company.name, name=names[0] if names else fact.label,
+        ticker=company.ticker, company=company.name, part=fact.part,
+        name=f"{fact.part} {name}" if fact.part else name,
         concept=fact.concept, value=str(fact.value), display=display_value(fact.value, fact.unit),
         unit=fact.unit, period=describe_period(fact), length=fact.length,
         period_start=fact.period_start, period_end=fact.period_end, form=fact.form,

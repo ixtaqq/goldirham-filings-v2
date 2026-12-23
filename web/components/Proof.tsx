@@ -16,7 +16,7 @@ export function Proof({ claim }: { claim: ClaimView }) {
         <Quote key={`${quote.accession}${quote.section}${quote.start}`} quote={quote} />
       ))}
       {statements(claim.facts).map((facts) => (
-        <Statement key={facts[0].accession + facts[0].concept} facts={facts} marked />
+        <Statement key={facts[0].accession + facts[0].name} facts={facts} marked />
       ))}
       {claim.computed && (
         <p className="small">The change was computed from the two reported figures above.</p>
@@ -121,7 +121,7 @@ export function statements(facts: FactView[]): Facts[] {
   const found: Facts[] = [];
   for (const fact of facts) {
     const same = found.find(
-      ([first]) => first.accession === fact.accession && first.concept === fact.concept,
+      ([first]) => first.accession === fact.accession && first.name === fact.name,
     );
     if (same) same.push(fact);
     else found.push([fact]);

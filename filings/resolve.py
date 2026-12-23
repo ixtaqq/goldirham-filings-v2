@@ -233,10 +233,11 @@ def find_periods(question: str) -> list[_Ref]:
     return refs
 
 
-def resolve(question: str, filings: Sequence[Filing]) -> Scope:
-    """`filings` is everything indexed, newest first for each company."""
+def resolve(question: str, filings: Sequence[Filing], concept: str | None = None) -> Scope:
+    """`filings` is everything indexed, newest first for each company. `concept` is the figure
+    asked for, when that took knowing a part's name ("How much did Reality Labs lose?")."""
     scope = Scope(tickers=find_companies(question))
-    scope.concept = name_concept(question)
+    scope.concept = concept or name_concept(question)
     scope.topics = [t for pattern, t in TOPIC_WORDS if re.search(rf"\b(?:{pattern})\b", question,
                                                                 re.I)]  # fmt: skip
     scope.length = next((n for p, n in LENGTHS if re.search(rf"\b(?:{p})\b", question, re.I)), None)
@@ -381,20 +382,23 @@ def is_plain_figure(question: str, scope: Scope) -> bool:
     number answers it without a model. 'Data Center revenue' leaves words over, so it isn't."""
     if scope.kind != "figure" or scope.status != "ok" or not scope.concept:
         return False
-    if len(scope.filings) != 1:
-        return False
-    rest = GROWTH.sub(" ", question)
+    return len(scope.filings) == 1 and not unexplained(question, scope.concept)
+
+
+def unexplained(text: str, name: str) -> str:
+    """What is left once the figure's name, companies, periods and small words are taken out."""
+    rest = GROWTH.sub(" ", text)
     for company in COMPANIES:
         # A part's name stays in, so it counts as a word the company's total doesn't explain.
-        for name in (*company.aliases, company.ticker):
-            rest = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", rest)
+        for alias in (*company.aliases, company.ticker):
+            rest = re.sub(rf"(?<!\w){re.escape(alias)}(?!\w)", " ", rest)
     patterns = [ENDED, MONTH_QUARTER, QUARTER, QUARTER_NO_YEAR, FISCAL_YEAR, FORM]
-    concept = next(p for p, n in CONCEPT_WORDS if n == scope.concept)
+    concept = next(p for p, n in CONCEPT_WORDS if n == name)
     patterns.append(re.compile(rf"\b(?:{concept})(?!\w)", re.I))
     for pattern in patterns:
         rest = pattern.sub(" ", rest)
     rest = FILLER.sub(" ", rest)
-    return not re.sub(r"[^\w]+", "", rest)
+    return " ".join(re.findall(r"\w+", rest))
 
 
 # Words left hanging once a filing's name is taken out, as in "in its 10-Q for the quarter ...".
