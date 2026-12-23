@@ -67,8 +67,17 @@
   padding-top: 1rem;
   border-top: 2px solid var(--ink);
 }
-.finds h3 {
-  font-size: 1.125rem;
+.wording {
+  margin-top: 1.5rem;
+}
+.wording h3 {
+  font-size: 1.25rem;
+}
+.finds h4 {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.15;
 }
 .finds dl {
   display: grid;

@@ -1,6 +1,7 @@
 """Shared fixtures: a real Postgres with 11 real filings, and a pretend model provider."""
 
 import gzip
+import hashlib
 import json
 import os
 import shutil
@@ -69,12 +70,23 @@ def database_url() -> Iterator[str]:
 def loaded(database_url: str) -> str:
     with db.connect(database_url) as conn:
         db.migrate(conn)
-        ids = ingest.import_corpus(conn, FIXTURES / "corpus.jsonl.gz", own_chunks=False)
-        vectors = np.load(FIXTURES / "chunk_vectors.npy").astype("float32")
+        ids = ingest.import_corpus(conn, FIXTURES / "corpus.jsonl.gz")
+        saved = json.loads((FIXTURES / "manifest.json").read_text("utf-8"))
+        rows = conn.execute("SELECT id, text FROM chunks WHERE id = ANY(%s)", (ids,)).fetchall()
+        held = {int(i): text for i, text in rows}
+        texts = "\n".join(held[i] for i in ids)
+        assert hashlib.sha256(texts.encode()).hexdigest() == saved["passages_sha256"], (
+            "The passages have changed, so their saved vectors are out of date."
+            " Run evals/make_vectors.py."
+        )
+        vectors = np.load(FIXTURES / "passage_vectors.npy")
         with conn.cursor() as cursor:
             cursor.executemany(
-                "INSERT INTO embeddings VALUES (%s, 'nomic', %s::halfvec)",
-                [(i, to_halfvec(v)) for i, v in zip(ids, vectors, strict=True)],
+                "INSERT INTO embeddings VALUES (%s, %s, %s::halfvec)",
+                [
+                    (i, saved["embedding_model"], to_halfvec(v.tolist()))
+                    for i, v in zip(ids, vectors, strict=True)
+                ],
             )
         for cik, body in json.loads(
             gzip.decompress((FIXTURES / "facts.json.gz").read_bytes())

@@ -1,6 +1,36 @@
 # Decisions
 
-Newest first. Search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
+Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
+
+## 2026-12-24: Test search with everyday wording, and let meaning count half as much as words
+
+The practice questions borrow the filings' own words, so 93% was too hopeful. `evals/dev-everyday.jsonl` asks the same 59 questions the way a visitor might: "How many people work at Alphabet?" instead of "employees". The accepted quotes are the same. The questions were written and saved before any search was run on them. The AI that builds this project wrote them, not visitors.
+
+Two things changed in search by meaning:
+
+- A question is turned into a vector without the words that only pick a filing, such as "in its 10-Q for the quarter ended June 30, 2026". The search has already used those to choose the filing.
+- A place in the ranking by meaning now counts half as much as the same place in the ranking by words. It was a quarter.
+
+| All 96 filings, 59 questions: Recall@10 / Recall@8 / MRR | Filing's wording | Everyday wording |
+| --- | --- | --- |
+| Words only | 0.884 / 0.873 / 0.666 | 0.497 / 0.410 / 0.267 |
+| Whole question, a quarter (before) | 0.932 / 0.890 / 0.681 | 0.619 / 0.571 / 0.351 |
+| Whole question, half | 0.927 / 0.890 / 0.641 | 0.644 / 0.621 / 0.385 |
+| Whole question, equal | 0.901 / 0.881 / 0.643 | 0.669 / 0.655 / 0.373 |
+| Without the filing, a quarter | 0.938 / 0.893 / 0.718 | 0.613 / 0.585 / 0.331 |
+| **Without the filing, half (kept)** | **0.938 / 0.912 / 0.709** | **0.638 / 0.616 / 0.360** |
+| Without the filing, equal | 0.907 / 0.895 / 0.687 | 0.686 / 0.644 / 0.380 |
+
+- **Why not equal weight:** it finds more for everyday wording, but less for the filing's wording. The kept setting is the only one we tried where none of the six overall scores fell.
+- We also tried `topic_text`, which removes more words. At half weight it gives 0.932 / 0.901 / 0.676 and 0.655 / 0.616 / 0.381, so MRR falls on the filing's wording.
+- On the 17 questions in v1's test split, nothing fell either: recall@10 stays at 0.922 and 0.637, and MRR goes from 0.646 to 0.681 and from 0.377 to 0.406. That is a rough check only, because the setting was chosen after seeing both sets.
+- **What got better:** on the everyday set, `lookup-017` and `comparison-001` find more in the top 10. On the other, `cross-company-004` does.
+- **What got worse:** the everyday `cross-company-002` finds less in the top 10, and `lookup-105` in the filing's wording drops out of the top 8.
+- **Everyday wording is still weak.** On average, a question misses more than a third of its accepted passages in the top 10. Comparisons are weakest, at 0.278 on 9 questions.
+- "Does Broadcom depend on only a few big customers?" used to return tax passages first, because "big" is rare in filings (the One Big Beautiful Bill Act). A passage about losing significant customers now comes first.
+- `qwen3-embedding-0.6b` was tried again, on the 11 saved filings, 39 questions and the kept setting. It scored 0.957 / 0.949 / 0.732 and 0.688 / 0.688 / 0.333, against 0.966 / 0.957 / 0.797 and 0.701 / 0.701 / 0.387 for `bge-m3`. So `bge-m3` stays.
+
+**The check in CI is replaced, not relaxed.** It used v1's stored vectors, from a model that visitors never use, and the older wording. On that check this change would have failed: recall@10 falls from 0.974 to 0.949, and MRR from 0.776 to 0.748. The new check uses the model visitors use, the passages as they are split today, and both wordings. On its 39 questions the change goes the other way: recall@10 stays at 0.966 and rises from 0.658 to 0.701 for everyday wording. The margin is still 2 points. `evals/make_vectors.py` makes its vectors, and the tests stop if the passages no longer match them.
 
 ## 2026-12-24: Search by meaning helps, at a quarter of the weight of words
 

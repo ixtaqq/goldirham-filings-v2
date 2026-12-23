@@ -137,6 +137,12 @@ export type Accuracy = {
   updated: string;
   summary: string;
   rows: { measure: string; target: string; result: string | null; note: string }[];
-  retrieval: { search: string; questions: number; recall_at_10: number; mrr: number }[];
+  retrieval: {
+    wording: string;
+    search: string;
+    questions: number;
+    recall_at_10: number;
+    mrr: number;
+  }[];
   limits: string[];
 };

@@ -11,12 +11,15 @@
     { "measure": "Comparisons with evidence from both filings", "target": "at least 80%", "result": null, "note": "" }
   ],
   "retrieval": [
-    { "search": "Words and meaning", "questions": 59, "recall_at_10": 0.9322, "mrr": 0.6813 },
-    { "search": "Words only", "questions": 59, "recall_at_10": 0.8842, "mrr": 0.6663 }
+    { "wording": "Asked in everyday words", "search": "Words and meaning", "questions": 59, "recall_at_10": 0.6384, "mrr": 0.3603 },
+    { "wording": "Asked in everyday words", "search": "Words only", "questions": 59, "recall_at_10": 0.4972, "mrr": 0.2666 },
+    { "wording": "Asked in the filing's own words", "search": "Words and meaning", "questions": 59, "recall_at_10": 0.9379, "mrr": 0.7090 },
+    { "wording": "Asked in the filing's own words", "search": "Words only", "questions": 59, "recall_at_10": 0.8842, "mrr": 0.6663 }
   ],
   "limits": [
     "Code checks that a quote is really in the filing and that numbers, dates and companies match it. It can't check that the sentence follows from the quote.",
     "The questions used so far come from the first version and cover 5 of the 12 companies.",
+    "The everyday wording was written by the AI that builds this site, not by visitors.",
     "The new test uses different questions, so its results can't be compared directly with the first version's."
   ]
 }

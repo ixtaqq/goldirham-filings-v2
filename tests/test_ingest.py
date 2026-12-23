@@ -148,8 +148,8 @@ def test_embedding_resumes_where_the_quota_stopped_it(conn, make_gateway, provid
     sent = provider.requests[0][1]["input"][0]
     assert sent.startswith("AMD | 10-Q | quarter ended 2026-06-27 | ")
     conn.execute("DELETE FROM ai_budget")
-    provider.replies = [vectors(500), vectors(84)]
+    provider.replies = [vectors(500), vectors(433)]
     second = embed_pending(conn, make_gateway(**options), say=lambda _: None)
-    assert (second.done, second.left, second.stopped) == (584, 0, "")
+    assert (second.done, second.left, second.stopped) == (933, 0, "")
     conn.execute("DELETE FROM embeddings WHERE model = %s", (model,))
     conn.commit()
