@@ -1,15 +1,18 @@
 "use client";
 
-export default function ErrorPage({ reset }: { reset: () => void }) {
+import { Cover } from "@/components/Cover";
+
+export default function ErrorPage({ retry }: { retry: () => void }) {
   return (
-    <>
-      <h1>This page didn&apos;t load</h1>
-      <p>Nothing you did caused it. Trying again usually works.</p>
-      <p>
-        <button className="go" onClick={reset}>
+    <Cover
+      title="This page didn't load"
+      lead="Nothing you did caused it. Trying again usually works."
+    >
+      <p className="after">
+        <button type="button" className="go light" onClick={retry}>
           Try again
         </button>
       </p>
-    </>
+    </Cover>
   );
 }

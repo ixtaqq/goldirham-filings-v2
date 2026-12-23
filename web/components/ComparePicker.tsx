@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
-import type { Coverage } from "@/lib/types";
+import { defaultPair } from "@/lib/compare";
+import { day } from "@/lib/format";
+import type { Coverage, FilingInfo } from "@/lib/types";
 
 export const SECTIONS = [
   ["risk factors", "Risk factors"],
@@ -28,15 +30,13 @@ export function ComparePicker({ coverage, chosen }: { coverage: Coverage; chosen
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const { old, new: later, section } = pick;
-    start(() => router.push(`/compare?${new URLSearchParams({ old, new: later, section })}`));
+    const ends = (id: string) => filings.find((filing) => filing.accession === id)?.period_end ?? "";
+    // Picked the wrong way round, they are still the two filings the reader meant.
+    const [old, later] = ends(pick.old) > ends(pick.new) ? [pick.new, pick.old] : [pick.old, pick.new];
+    const query = new URLSearchParams({ old, new: later, section: pick.section });
+    start(() => router.push(`/compare?${query}`));
   }
 
-  const options = filings.map((filing) => (
-    <option key={filing.accession} value={filing.accession}>
-      {filing.form}, {filing.period_end}
-    </option>
-  ));
   return (
     <form className="picker" onSubmit={submit}>
       <label>
@@ -52,13 +52,13 @@ export function ComparePicker({ coverage, chosen }: { coverage: Coverage; chosen
       <label>
         Earlier filing
         <select value={pick.old} onChange={(event) => setPick({ ...pick, old: event.target.value })}>
-          {options}
+          <Filings filings={filings} />
         </select>
       </label>
       <label>
         Later filing
         <select value={pick.new} onChange={(event) => setPick({ ...pick, new: event.target.value })}>
-          {options}
+          <Filings filings={filings} />
         </select>
       </label>
       <label>
@@ -74,16 +74,29 @@ export function ComparePicker({ coverage, chosen }: { coverage: Coverage; chosen
           ))}
         </select>
       </label>
-      <button className="go" disabled={busy || pick.old === pick.new}>
+      <button className="go light" disabled={busy || pick.old === pick.new}>
         {busy ? "Comparing" : "Compare"}
       </button>
+      {pick.old === pick.new && <p className="small">Choose two different filings.</p>}
     </form>
   );
 }
 
-/** Two annual reports say the most about a year. Without them, the newest two filings. */
-export function defaultPair(filings: Coverage["companies"][number]["filings"]) {
-  const annual = filings.filter((filing) => filing.form === "10-K");
-  const [later, earlier] = annual.length > 1 ? annual : filings;
-  return { old: earlier?.accession ?? "", new: later?.accession ?? "" };
+function Filings({ filings }: { filings: FilingInfo[] }) {
+  const groups = [
+    ["Annual reports", filings.filter((filing) => filing.form === "10-K")],
+    ["Quarterly reports", filings.filter((filing) => filing.form !== "10-K")],
+  ] as const;
+  return groups.map(
+    ([name, held]) =>
+      held.length > 0 && (
+        <optgroup key={name} label={name}>
+          {held.map((filing) => (
+            <option key={filing.accession} value={filing.accession}>
+              {filing.form}, {day(filing.period_end, "short")}
+            </option>
+          ))}
+        </optgroup>
+      ),
+  );
 }

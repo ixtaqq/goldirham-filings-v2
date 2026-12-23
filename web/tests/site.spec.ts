@@ -22,21 +22,114 @@ async function reply(page: Page, result: object) {
   );
 }
 
-for (const path of ["/", "/compare", "/coverage", "/accuracy", "/evidence", "/nothing-here"]) {
-  test(`${path} passes automated accessibility checks and fits the screen`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(path);
-    await expect(page.locator("h1")).toBeVisible();
-    const { violations } = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-      .analyze();
-    expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
-    const extra = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(extra).toBe(0);
+type Passage = { text: string; start: number; section: string };
+
+/** Real passages from the filings, so a made-up answer still rests on real words. */
+async function search(page: Page, question: string): Promise<Passage[]> {
+  const found = await page.request.get(`/api/search?q=${encodeURIComponent(question)}`);
+  return (await found.json()).passages;
+}
+
+/** One sentence resting on the first words of a passage, or on its first row of figures. */
+function claim(passage: Passage, text: string, words: string) {
+  const start = passage.start + passage.text.indexOf(words);
+  const quote = { ...passage, text: words, start, end: start + words.length };
+  return {
+    text, facts: [], computed: false,
+    quotes: [{ ...quote, label: "NVIDIA 10-Q, quarter ended July 26, 2026" }],
+  };
+}
+
+const isProse = (passage: Passage) => !passage.text.slice(0, 200).includes(" | ");
+const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+
+async function check(page: Page) {
+  await expect(page.locator(".waiting")).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
+  await fits(page);
+  const small = await page.locator("button, summary, select, textarea, nav a").evaluateAll((all) =>
+    all
+      // The development badge isn't part of the site, and a fold sits inside a line of text.
+      .filter((one) => one.getRootNode() === document && !one.matches(".fold"))
+      .filter((one) => one.checkVisibility())
+      .filter((one) => Math.round(one.getBoundingClientRect().height) < 44)
+      .map((one) => one.outerHTML.slice(0, 120)),
+  );
+  expect(small, "controls shorter than 44 pixels").toEqual([]);
+}
+
+async function fits(page: Page) {
+  const extra = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(extra).toBe(0);
+}
+
+const PATHS = ["/", "/compare", "/coverage", "/accuracy", "/evidence", "/nothing-here"];
+for (const colorScheme of ["light", "dark"] as const) {
+  for (const path of PATHS) {
+    test(`${path} in ${colorScheme} passes automated accessibility checks and fits the screen`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme });
+      await page.goto(path);
+      await expect(page.locator("h1")).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+      await check(page);
+    });
+  }
+
+  test(`every kind of answer in ${colorScheme} passes the same checks`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme });
+    const passages = await search(page, "NVIDIA Data Center revenue latest 10-Q");
+    const prose = passages.find(isProse)!;
+    const states: [object, string][] = [
+      [{ claims: [claim(prose, "A sentence.", prose.text.slice(0, 80))], not_found: ["A gap"], status: "partial" }, "Partly answered"],
+      [{ status: "declined", message: "Not there.", closest: passages.slice(0, 2) }, "The filings don't answer this"],
+      [{ status: "needs_company" }, "Which company?"],
+      [{ status: "quota", message: "Used up.", resets_at: "2026-12-24T00:00:00Z" }, "New answers start again at"],
+      [{ status: "unavailable", message: "Nothing answered." }, "The AI models aren't responding"],
+    ];
+    for (const [state, sign] of states) {
+      await page.unrouteAll();
+      await reply(page, state);
+      await ask(page, "Anything about NVIDIA");
+      await expect(page.getByText(sign)).toBeVisible();
+      await check(page);
+    }
+    await page.unrouteAll();
+    await page.route("**/api/ask", () => {}); // never answers
+    await ask(page, "Anything about NVIDIA");
+    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+    await check(page);
   });
 }
+
+test("every page fits a screen 320 pixels wide", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const path of PATHS) {
+    await page.goto(path);
+    await expect(page.locator("h1")).toBeVisible();
+    await expect(page.locator(".waiting")).toHaveCount(0);
+    await fits(page);
+  }
+});
+
+test("with reduced motion, nothing moves", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const moving = () => page.evaluate(() => document.getAnimations().length);
+  for (const path of ["/", "/compare", "/coverage"]) {
+    await page.goto(path);
+    await expect(page.locator(".waiting")).toHaveCount(0);
+    expect(await moving()).toBe(0);
+  }
+  await page.route("**/api/ask", () => {});
+  await ask(page, FIGURE);
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  expect(await moving()).toBe(0);
+});
 
 test("a first-time visitor sees a finished answer without asking", async ({ page }) => {
   await page.goto("/");
@@ -49,7 +142,7 @@ test("a figure question is answered with its source, by keyboard alone", async (
   await page.getByLabel("Your question").focus();
   await page.keyboard.type(FIGURE);
   await page.keyboard.press("Enter");
-  await expect(page.locator(".claim > p")).toHaveText(/\$96,221 million/);
+  await expect(page.locator(".claim .words p")).toHaveText(/\$96,221 million/);
   await expect(page.getByRole("heading", { name: FIGURE })).toBeFocused();
   await expect(page.getByRole("link", { name: "Open the filing on EDGAR" })).toHaveAttribute(
     "href", /^https:\/\/www\.sec\.gov\//,
@@ -63,15 +156,60 @@ test("a fourth quarter is declined with the full year offered", async ({ page })
   await expect(page.locator(".claim")).toHaveCount(0);
 });
 
+test("each sentence opens its own page, one at a time, by keyboard", async ({ page }) => {
+  await page.goto("/");
+  const [first, second] = [page.locator(".claim").nth(0), page.locator(".claim").nth(1)];
+  await expect(first.locator(".sheet")).toBeVisible();
+  await expect(second.locator(".sheet")).toBeHidden();
+  const button = second.getByRole("button", { name: /^See the/ });
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await expect(second.locator(".sheet")).toBeVisible();
+  await expect(first.locator(".sheet")).toBeHidden();
+  await expect(button).toBeFocused();
+});
+
+test("a quote from a table comes with its column headings, and only the quoted row is marked", async ({ page }) => {
+  const passages = await search(page, "NVIDIA Data Center revenue latest 10-Q");
+  const passage = passages.find((one) => !isProse(one))!;
+  const row = passage.text.split("\n").find((line) => line.startsWith("Data Center | "))!;
+  await reply(page, { claims: [claim(passage, "A sentence.", row)] });
+  await ask(page, "Anything about NVIDIA");
+  const table = page.locator(".claim .sheet table");
+  await expect(table).toContainText("Three Months Ended");
+  const cells = row.split(" | ").filter((cell) => /\w/.test(cell));
+  const marked = squash((await table.locator("mark").allInnerTexts()).join(" "));
+  for (const cell of cells) expect(marked).toContain(cell);
+  expect(marked).not.toContain("Hyperscale");
+  expect(marked).not.toContain("|");
+});
+
+test("an answer is still there after reading a passage on another page", async ({ page }) => {
+  const passages = await search(page, "Micron HBM demand");
+  await reply(page, { status: "declined", message: "Not there.", closest: [passages[0]], question: "Kept?" });
+  await ask(page, "Anything about Micron");
+  await page.getByRole("link", { name: "Read this passage" }).click();
+  await expect(page.locator("mark").first()).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Kept?" })).toBeVisible();
+});
+
+test("a chosen theme is kept on the next page", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  await page.getByRole("button", { name: /dark/i }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.goto("/accuracy");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
 test("a quote opens in place, with its surroundings and the same words marked", async ({ page }) => {
-  const found = await page.request.get("/api/search?q=NVIDIA+Data+Center+revenue+latest+10-Q");
-  const passage = (await found.json()).passages[0];
+  const passage = (await search(page, "NVIDIA Data Center revenue latest 10-Q")).find(isProse)!;
   const text = passage.text.slice(0, 80);
-  const quote = {
-    ...passage, text, end: passage.start + 80, label: "NVIDIA 10-Q, quarter ended July 26, 2026",
-  };
   await reply(page, {
-    claims: [{ text: "A sentence.", quotes: [quote], facts: [], computed: false }],
+    claims: [claim(passage, "A sentence.", text)],
     model: "openrouter:particle-ai/particle-1:free", removed: 1, status: "partial",
     not_found: ["The reason for the change"],
   });
@@ -113,7 +251,7 @@ test("filing text is shown as text, never run as HTML", async ({ page }) => {
     claims: [{ text: "<img src=x onerror=alert(1)>", quotes: [], facts: [], computed: false }],
   });
   await ask(page, "Anything about AMD");
-  await expect(page.locator(".claim > p")).toHaveText("<img src=x onerror=alert(1)>");
+  await expect(page.locator(".claim .words p")).toHaveText("<img src=x onerror=alert(1)>");
   await expect(page.locator(".claim img")).toHaveCount(0);
 });
 
@@ -129,10 +267,10 @@ test("two filings can be compared and a change read in the filing", async ({ pag
   await page.getByLabel("Company").selectOption({ label: "Micron" });
   await page.getByRole("button", { name: "Compare" }).click();
   await expect(page.getByRole("heading", { name: /^Micron: risk factors/ })).toBeVisible();
-  await expect(page.locator("ins").first()).toBeVisible();
+  await expect(page.locator(".changes ins").first()).toBeVisible();
+  await page.getByRole("radio", { name: "Side by side" }).check({ force: true });
   const added = (await page.locator(".sides .sheet:last-child blockquote").first().innerText()).trim();
   await page.getByRole("link", { name: "Read in the filing" }).nth(1).click();
   await expect(page.locator("mark")).toBeVisible();
-  const squash = (text: string) => text.replace(/\s+/g, " ").trim();
   expect(squash(await page.locator("mark").innerText())).toBe(squash(added));
 });

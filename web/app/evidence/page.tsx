@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { ViewTransition } from "react";
+import { Cover } from "@/components/Cover";
+import { FilingText } from "@/components/FilingText";
+import { Edgar } from "@/components/Proof";
+import { Thread } from "@/components/Thread";
 import { read } from "@/lib/api";
-import { day, edgar } from "@/lib/format";
+import { excerpt } from "@/lib/excerpt";
+import { day, pageName, plainForm } from "@/lib/format";
 import type { Evidence } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Filing text" };
@@ -14,38 +21,76 @@ export default async function EvidencePage({ searchParams }: { searchParams: Que
     const value = given[name];
     if (typeof value === "string") query.set(name, value);
   }
-  const { data } = query.size === 4 ? await read<Evidence>(`/api/evidence?${query}`) : { data: null };
-  if (!data) {
+  const { data, down } =
+    query.size === 4
+      ? await read<Evidence>(`/api/evidence?${query}`)
+      : { data: null, down: false };
+  if (!data && down) {
     return (
-      <>
-        <h1>That passage isn&apos;t here</h1>
-        <p>
-          The link may be old, because offsets change when a filing is read again.{" "}
-          <a href="/">Ask the question again</a> for a fresh link.
-        </p>
-      </>
+      <Cover
+        title="The filing didn't load"
+        lead={
+          <>
+            The filings service isn&apos;t responding.{" "}
+            <a href={`/evidence?${query}#words`}>Try again</a> in a minute.
+          </>
+        }
+      />
     );
   }
-  const { passage, quote_start: from, quote_end: to } = data;
+  if (!data) {
+    return (
+      <Cover
+        title="That passage isn't here"
+        lead={
+          <>
+            The link may be old, because offsets change when a filing is read again.{" "}
+            <Link href="/">Ask the question again</Link> for a fresh link.
+          </>
+        }
+      />
+    );
+  }
+  const { passage, quote_start: from } = data;
+  const name = `${passage.company} ${passage.form}`;
   return (
     <>
-      <div>
-        <h1>{passage.section_title}</h1>
-        <p className="lead">
-          {passage.company} {passage.form} for the period ended {day(passage.period_end)}
-        </p>
+      <Cover
+        title={passage.section_title}
+        lead={`${name} for the period ended ${day(passage.period_end)}`}
+      />
+      <div className="wrap desk evidence">
+        <aside className="stack">
+          <h2>Where this is from</h2>
+          <dl>
+            <dt>Company</dt>
+            <dd>{passage.company}</dd>
+            <dt>Filing</dt>
+            <dd>
+              {plainForm(passage.form)} ({passage.form})
+            </dd>
+            <dt>Period ended</dt>
+            <dd>{day(passage.period_end)}</dd>
+            <dt>Filing number</dt>
+            <dd>{passage.accession}</dd>
+          </dl>
+          <p>
+            <Edgar url={passage.source_url} />
+          </p>
+        </aside>
+        <ViewTransition name={pageName({ ...passage, start: passage.start + from })} share="paper" default="none">
+          <figure className="sheet drawn full">
+            <div className="running">
+              <span>
+                {name}, period ended {day(passage.period_end)}
+              </span>
+              <span>{passage.section_title}</span>
+            </div>
+            <FilingText {...excerpt(data)} id="words" />
+            <Thread tied={0} />
+          </figure>
+        </ViewTransition>
       </div>
-      <figure className="sheet">
-        <div className="text">
-          <span className="near">{passage.text.slice(0, from)}</span>
-          <mark>{passage.text.slice(from, to)}</mark>
-          <span className="near">{passage.text.slice(to)}</span>
-        </div>
-        <figcaption>
-          <a href={edgar(passage.source_url)}>Open the filing on EDGAR</a>
-          <span>Filing number {passage.accession}</span>
-        </figcaption>
-      </figure>
     </>
   );
 }

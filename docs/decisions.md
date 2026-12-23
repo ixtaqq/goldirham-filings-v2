@@ -2,6 +2,22 @@
 
 Newest first. Search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-23: Redesign the website around the proof
+
+The reader is a first-time investor or student, on a phone. The one thing this site does that others don't is show the exact words behind each sentence, so the design is built on that.
+
+| Choice | Why |
+| --- | --- |
+| A gold line runs from each sentence to the marked words in the filing. Gold means proof and is used for nothing else | The reader learns one signal and can trust it |
+| One sentence is open at a time. On a phone its page opens underneath, on a computer beside it | Every quote at once was too much to read |
+| Mona Sans for our words, STIX Two for the filing's words | It is always clear who is speaking. Both are free and served from this site |
+| Filing tables are shown as rows and columns, and a quoted row brings its headings | A row of numbers means nothing alone |
+| Comparisons open as one text with changes marked. Side by side is one press away | Two columns don't fit on a phone |
+| Motion only explains a step: drawing the line, marking words, showing the stage the server is on. With reduced motion, nothing moves | Decoration would slow reading down |
+| No new packages. Motion is CSS and the browser's own page transitions | Less to load and maintain |
+
+The last answer is kept in the browser tab, so reading a passage on another page doesn't lose it. It goes when the tab closes. A comparison is kept for 5 minutes per visitor, so filtering it doesn't run it again. Rate limits still apply to each visitor.
+
 ## 2026-12-23: What loading the real filings changed
 
 | Found | Changed |
