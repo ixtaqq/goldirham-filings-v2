@@ -1,0 +1,253 @@
+/* The cover: the coloured band every page starts with, like the cover of a filing. */
+.top,
+.cover {
+  background: var(--cover);
+  color: var(--on-cover);
+}
+.top .wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  min-height: 4rem;
+}
+.top :focus-visible,
+.cover :focus-visible {
+  outline-color: var(--on-cover);
+}
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  margin-right: auto;
+  color: inherit;
+  font-weight: 650;
+  font-stretch: var(--wide-face);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.name svg {
+  width: 1.375rem;
+  height: 1.625rem;
+}
+.skip {
+  position: absolute;
+  left: -999px;
+}
+.skip:focus {
+  left: 1rem;
+  top: 0.5rem;
+  z-index: 9;
+  padding: 0.65rem 1rem;
+  background: var(--on-cover);
+  color: var(--cover);
+}
+.theme {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-right: -0.7rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--on-cover-soft);
+}
+.theme:hover {
+  color: var(--on-cover);
+  background: rgb(255 255 255 / 10%);
+}
+.theme .moon,
+[data-theme="dark"] .theme .sun {
+  display: block;
+}
+.theme .sun,
+[data-theme="dark"] .theme .moon {
+  display: none;
+}
+
+/* Desktop: links in the header. Phone: a tab bar under the thumb. */
+.pages {
+  display: none;
+}
+.pages a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--on-cover-soft);
+  text-decoration: none;
+  position: relative;
+}
+.pages a:hover,
+.pages a[aria-current] {
+  color: var(--on-cover);
+}
+.pages a[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0.35rem;
+  height: 2px;
+  background: currentColor;
+}
+.tabs {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tabs a {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.15rem;
+  min-height: 3.75rem;
+  color: var(--soft);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-decoration: none;
+  position: relative;
+}
+.tabs .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.tabs a[aria-current] {
+  color: var(--act);
+  font-weight: 650;
+}
+.tabs a[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset: -1px 22% auto;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: currentColor;
+}
+.tabs a:focus-visible {
+  outline-offset: -4px;
+}
+@media (max-width: 47.99rem) {
+  body {
+    padding-bottom: calc(3.75rem + env(safe-area-inset-bottom));
+  }
+}
+@media (min-width: 48rem) {
+  .pages {
+    display: flex;
+    gap: 1.75rem;
+  }
+  .tabs {
+    display: none;
+  }
+  .top .wrap {
+    min-height: 5rem;
+  }
+}
+
+.cover {
+  padding-block: clamp(1.25rem, 4vw, 3rem) clamp(2rem, 5vw, 3.5rem);
+}
+.cover .lead {
+  margin-top: 1rem;
+  font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.25rem);
+  color: var(--on-cover-soft);
+  max-width: 52ch;
+}
+.cover .small {
+  color: var(--on-cover-soft);
+}
+.cover a,
+.cover .link {
+  color: var(--on-cover);
+}
+
+.foot {
+  border-top: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.foot .wrap {
+  display: grid;
+  gap: 1rem 4rem;
+  padding-block: 2rem 2.5rem;
+}
+@media (min-width: 56rem) {
+  .foot .wrap {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Moving between pages: the page changes, the header stays. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(.page) {
+  animation: 110ms ease-in both leave;
+}
+::view-transition-new(.page) {
+  animation: 240ms var(--ease) 60ms both arrive;
+}
+::view-transition-group(.paper) {
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease);
+}
+@keyframes leave {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+/* While a page loads: the shape of what is coming, and nothing that pretends to be content. */
+.waiting {
+  display: grid;
+  gap: 0.9rem;
+}
+.waiting i {
+  display: block;
+  height: 1rem;
+  background: var(--line);
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
+.waiting i:nth-child(3n) {
+  width: 72%;
+}
+.waiting i:nth-child(3n + 1) {
+  width: 94%;
+}
+@keyframes breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+.after {
+  margin-top: 1.75rem;
+}
+.blank .sheet {
+  display: grid;
+  place-items: center;
+  min-height: 22rem;
+  max-width: 34rem;
+  width: 100%;
+  margin-inline: auto;
+}
+.blank .sheet p {
+  font: italic 400 1.125rem/1.5 var(--filing), "Times New Roman", serif;
+  color: var(--print-soft);
+}
+@media (min-width: 64rem) {
+  .cover:has(+ .blank) {
+    padding-bottom: 7rem;
+  }
+  .blank .sheet {
+    margin-top: -7rem;
+  }
+}

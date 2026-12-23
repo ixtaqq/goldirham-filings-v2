@@ -1,0 +1,116 @@
+.targets {
+  margin-top: 0.75rem;
+}
+.targets > li {
+  display: grid;
+  gap: 0.85rem 3rem;
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.targets h3 {
+  font-size: 1.125rem;
+  max-width: 34ch;
+}
+.targets .small {
+  margin-top: 0.25rem;
+}
+.targets dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+.targets dt,
+.finds dt {
+  font-size: 0.9375rem;
+  color: var(--soft);
+}
+.targets dd {
+  font-weight: 600;
+}
+.targets dd.unknown {
+  font-weight: 400;
+}
+.track {
+  position: relative;
+  height: 0.875rem;
+  align-self: center;
+  border: 1px solid var(--edge);
+}
+.track.empty {
+  display: none;
+}
+.zone {
+  position: absolute;
+  inset-block: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--act) 55%, transparent) 0 2px,
+    transparent 2px 6px
+  );
+}
+.pin {
+  position: absolute;
+  inset-block: -0.4rem;
+  width: 4px;
+  translate: -50% 0;
+  background: var(--ink);
+}
+.finds {
+  display: grid;
+  gap: 1.75rem 3rem;
+  margin-top: 0.75rem;
+}
+.finds > div {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  padding-top: 1rem;
+  border-top: 2px solid var(--ink);
+}
+.finds h3 {
+  font-size: 1.125rem;
+}
+.finds dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+.finds dd {
+  font-size: 2.5rem;
+  font-weight: 600;
+  font-stretch: var(--wide-face);
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.meter {
+  display: block;
+  height: 0.5rem;
+  margin-top: 0.4rem;
+  background: var(--line);
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--act);
+  transform-origin: left;
+  animation: grow 600ms var(--ease) backwards;
+}
+@media (min-width: 64rem) {
+  .targets > li {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr);
+    align-items: center;
+  }
+  .targets > li:has(.empty) dl {
+    grid-column: 3;
+  }
+  .finds {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.gap h2 + .bullets {
+  margin-top: 0.35rem;
+}
+.desk > .gap {
+  padding: clamp(1.25rem, 3vw, 2rem);
+  justify-items: start;
+}

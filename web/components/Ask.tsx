@@ -1,24 +1,36 @@
 "use client";
 
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AnswerResult, Status } from "@/lib/types";
-import { Answer } from "./Answer";
+import { Answer, clock } from "./Answer";
+import { Icon } from "./Icon";
+import { Words } from "./Words";
+import { type Stage, Working } from "./Working";
 
-const STAGES = [
-  ["finding", "Finding the right filings"],
-  ["reading", "Reading passages"],
-  ["checking", "Checking every quote and number"],
-] as const;
+export type Company = { name: string; comparable: boolean };
 
-export function Ask({ examples }: { examples: AnswerResult[] }) {
+const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
+const LAST = "filings:last-answer";
+
+export function Ask({ examples, companies }: { examples: AnswerResult[]; companies: Company[] }) {
   const [question, setQuestion] = useState("");
+  const [asking, setAsking] = useState("");
   const [result, setResult] = useState<AnswerResult | null>(examples[0] ?? null);
-  const [stage, setStage] = useState<string | null>(null);
+  const [stage, setStage] = useState<Stage | null>(null);
   const [problem, setProblem] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
   const [account, setAccount] = useState("");
+  const [short, setShort] = useState(false);
   const asked = useRef(false);
   const running = useRef<AbortController | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  // A live answer is scarce, so reading a passage on another page must not lose it. It is kept
+  // in this tab only, and goes when the tab closes.
+  useBeforePaint(() => {
+    const last = remembered();
+    if (last) setResult(last);
+  }, []);
 
   useEffect(() => {
     fetch("/api/status")
@@ -30,17 +42,29 @@ export function Ask({ examples }: { examples: AnswerResult[] }) {
       setAccount(outcome);
       history.replaceState(null, "", "/");
     }
+    return () => running.current?.abort();
   }, []);
 
   useEffect(() => {
-    if (asked.current && result) document.getElementById("question")?.focus();
-  }, [result]);
+    if (!asked.current) return;
+    if (stage === "finding") {
+      field.current?.blur(); // puts a phone's keyboard away
+      bringUp(document.getElementById("working"));
+    }
+    if (result) {
+      const heading = document.getElementById("question");
+      heading?.focus({ preventScroll: true });
+      bringUp(heading?.closest("section"));
+    }
+  }, [result, stage]);
 
   async function ask(text: string) {
     running.current?.abort();
     const control = new AbortController();
     running.current = control;
     asked.current = true;
+    setQuestion(text);
+    setAsking(text);
     setProblem("");
     setResult(null);
     setStage("finding");
@@ -57,11 +81,12 @@ export function Ask({ examples }: { examples: AnswerResult[] }) {
       }
       let finished = false;
       for await (const { event, data } of readEvents(reply.body)) {
-        if (event === "stage") setStage(data as string);
+        if (event === "stage") setStage(data as Stage);
         if (event === "problem") throw new Error(data as string);
         if (event === "answer") {
           finished = true;
           setResult(data as AnswerResult);
+          remember(data as AnswerResult);
         }
       }
       if (!finished) throw new Error("The answer stopped partway. Ask again.");
@@ -76,9 +101,19 @@ export function Ask({ examples }: { examples: AnswerResult[] }) {
     setStage(null);
   }
 
+  function stop() {
+    running.current?.abort();
+    asked.current = false;
+    setStage(null);
+    setResult(remembered() ?? examples[0] ?? null);
+    field.current?.focus();
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (question.trim().length > 2) ask(question.trim());
+    if (question.trim().length > 2) return void ask(question.trim());
+    setShort(true);
+    field.current?.focus();
   }
 
   function sendOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -93,6 +128,11 @@ export function Ask({ examples }: { examples: AnswerResult[] }) {
     setResult(example);
   }
 
+  function fill(text: string) {
+    setQuestion(text);
+    field.current?.focus();
+  }
+
   async function disconnect() {
     await fetch("/api/disconnect", { method: "POST" });
     setStatus((now) => now && { ...now, connected: false });
@@ -102,82 +142,208 @@ export function Ask({ examples }: { examples: AnswerResult[] }) {
   const canConnect = Boolean(status?.can_connect && !status.connected);
   return (
     <>
-      <div className="start">
-      <form className="ask" onSubmit={submit}>
-        <label htmlFor="q">Your question</label>
-        <div className="ask-row">
-          <textarea
-            id="q"
-            rows={1}
-            maxLength={500}
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            onKeyDown={sendOnEnter}
-            placeholder="What changed in Microsoft's risk factors since last year?"
-            aria-describedby="hint"
-          />
-          <button className="go" disabled={question.trim().length < 3 || stage !== null}>
-            Ask
-          </button>
-        </div>
-        <p id="hint" className="small">
-          Name the company, and the period if it matters. Your question goes to a free AI service
-          that may keep it, so leave out personal details.
-        </p>
-        {status?.connected && (
-          <p className="small">
-            Using your own OpenRouter account.{" "}
-            <button type="button" className="link" onClick={disconnect}>
-              Disconnect it
-            </button>
-          </p>
-        )}
-        {account === "failed" && (
-          <p className="notice problem" role="alert">
-            Your OpenRouter account didn&apos;t connect. Nothing was saved, so you can try again.
-          </p>
-        )}
-      </form>
-        {examples.length > 0 && (
-          <div>
-            <h2>Answers you can open now</h2>
-            <ul className="examples">
-              {examples.map((example) => (
-                <li key={example.question}>
-                  <button
-                    type="button"
-                    className="link"
-                    aria-current={result === example}
-                    onClick={() => show(example)}
-                  >
-                    {example.question}
-                  </button>
-                </li>
-              ))}
-            </ul>
+      <div className="cover">
+        <div className="wrap start">
+          <div className="headline">
+            <h1>Ask what a company told the SEC</h1>
+            <p className="lead">
+              Every sentence in the answer opens the exact words in the filing behind it, so you
+              can check it yourself.
+            </p>
           </div>
-        )}
+          <div>
+            <form className="ask" onSubmit={submit}>
+              <label htmlFor="q">Your question</label>
+              <div className="box">
+                <textarea
+                  id="q"
+                  ref={field}
+                  rows={1}
+                  maxLength={500}
+                  value={question}
+                  onChange={(event) => {
+                    setQuestion(event.target.value);
+                    setShort(false);
+                  }}
+                  onKeyDown={sendOnEnter}
+                  placeholder="What changed in Microsoft's risk factors since last year?"
+                  aria-describedby={short ? "short hint" : "hint"}
+                  aria-invalid={short || undefined}
+                  enterKeyHint="send"
+                />
+                <button className="go" disabled={stage !== null}>
+                  Ask
+                </button>
+              </div>
+              {short && (
+                <p id="short" className="account" role="alert">
+                  Type a question first, or open a ready answer.
+                </p>
+              )}
+              <p id="hint" className="small">
+                Name the company, and the period if it matters. Your question goes to a free AI
+                service that may keep it, so leave out personal details.
+              </p>
+              {status && !status.live_answers && (
+                <p className="small">
+                  AI answers are paused until {clock(status.resets_at)} your time. Figures,
+                  comparisons and saved answers still work.
+                </p>
+              )}
+              {status?.connected && (
+                <p className="small">
+                  Using your own OpenRouter account.{" "}
+                  <button type="button" className="link" onClick={disconnect}>
+                    Disconnect it
+                  </button>
+                </p>
+              )}
+              {account === "failed" && (
+                <p className="account" role="alert">
+                  Your OpenRouter account didn&apos;t connect. Nothing was saved, so you can try
+                  again.
+                </p>
+              )}
+              {companies.length > 0 && (
+                <Help companies={companies} onPick={fill} open={examples.length === 0} />
+              )}
+            </form>
+          </div>
+          {examples.length > 0 && (
+            <div className="ready">
+              <h2>Answers you can open now</h2>
+              <ul>
+                {examples.map((example) => (
+                  <li key={example.question}>
+                    <button
+                      type="button"
+                      className="pick"
+                      aria-current={result === example}
+                      onClick={() => show(example)}
+                    >
+                      <span>
+                        <Words>{example.question}</Words>
+                      </span>
+                      <Icon name="right" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       </div>
-      <div role="status">
-        {stage && (
-          <ol className="steps">
-            {STAGES.map(([name, label]) => (
-              <li key={name} aria-current={stage === name ? "step" : undefined}>
-                {label}
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-      {problem && (
-        <div className="notice problem" role="alert">
-          <strong>No answer this time</strong>
-          <p>{problem}</p>
+      {(stage || problem || result) && (
+        <div className="wrap reading">
+          <p className="hush" role="status">
+            {stage === "finding" && "Finding the right filings"}
+            {stage === "reading" && "Reading passages"}
+            {stage === "checking" && "Checking every quote and number"}
+          </p>
+          {stage && <Working stage={stage} question={asking} onStop={stop} />}
+          {problem && (
+            <div className="state" role="alert">
+              <strong>No answer this time</strong>
+              <p>{problem}</p>
+              <button type="button" className="quiet" onClick={() => ask(asking)}>
+                Try that question again
+              </button>
+            </div>
+          )}
+          {result && !stage && (
+            <Answer
+              key={result.question}
+              result={result}
+              canConnect={canConnect}
+              example={examples.includes(result)}
+              companies={companies.map((company) => company.name)}
+              onAsk={ask}
+            />
+          )}
         </div>
       )}
-      {result && <Answer key={result.question} result={result} canConnect={canConnect} />}
     </>
   );
+}
+
+/** Someone who has never read a filing doesn't know what one can answer. */
+function Help({
+  companies,
+  onPick,
+  open,
+}: {
+  companies: Company[];
+  onPick: (question: string) => void;
+  open: boolean;
+}) {
+  const [chosen, setChosen] = useState<Company | null>(null);
+  const its = chosen && (chosen.name.endsWith("s") ? `${chosen.name}'` : `${chosen.name}'s`);
+  return (
+    <details className="help" open={open}>
+      <summary>
+        <Icon name="chevron" />
+        Not sure what to ask?
+      </summary>
+      <div className="stack">
+        <p className="small" id="help">
+          Pick a company, then a question. You can change it before you ask.
+        </p>
+        <div className="chips" role="group" aria-labelledby="help">
+          {companies.map((company) => (
+            <button
+              key={company.name}
+              type="button"
+              className="chip"
+              aria-pressed={company === chosen}
+              onClick={() => setChosen(company)}
+            >
+              {company.name}
+            </button>
+          ))}
+        </div>
+        {chosen && (
+          <ul className="picks">
+            {[
+              `What was ${its} revenue in its latest 10-Q?`,
+              `By how much did ${its} revenue grow in its latest 10-K?`,
+              `What was ${its} net income in its latest 10-K?`,
+              ...(chosen.comparable ? [`What changed in ${its} risk factors since last year?`] : []),
+            ].map((question) => (
+              <li key={question}>
+                <button type="button" className="pick" onClick={() => onPick(question)}>
+                  <span>
+                    <Words>{question}</Words>
+                  </span>
+                  <Icon name="right" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function bringUp(section: Element | null | undefined) {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  section?.scrollIntoView({ behavior: still ? "instant" : "smooth", block: "start" });
+}
+
+function remember(result: AnswerResult) {
+  try {
+    sessionStorage.setItem(LAST, JSON.stringify(result));
+  } catch {
+    // Storage can be full or refused. The answer is still on screen.
+  }
+}
+
+function remembered(): AnswerResult | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(LAST) ?? "null") as AnswerResult | null;
+  } catch {
+    return null;
+  }
 }
 
 /** Server-sent events from a fetch, which EventSource can't do for a POST. */

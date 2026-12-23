@@ -1,10 +1,26 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Cover } from "@/components/Cover";
+
+export const metadata: Metadata = { title: "No page here" };
+
 export default function NotFound() {
   return (
     <>
-      <h1>There&apos;s no page here</h1>
-      <p>
-        <a href="/">Ask a question</a> or <a href="/compare">compare two filings</a> instead.
-      </p>
+      <Cover
+        title="There's no page here"
+        lead={
+          <>
+            <Link href="/">Ask a question</Link> or <Link href="/compare">compare two filings</Link>{" "}
+            instead.
+          </>
+        }
+      />
+      <div className="wrap desk blank">
+        <div className="sheet">
+          <p>This page intentionally left blank</p>
+        </div>
+      </div>
     </>
   );
 }

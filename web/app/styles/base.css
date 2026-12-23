@@ -1,0 +1,312 @@
+/* Colour has jobs here.
+   Aubergine: this site's own voice and controls.
+   White paper: only ever a company's filing.
+   Gold: proof. It marks words quoted from a filing and the thread that ties a sentence to them,
+   and nothing else, so a reader learns it once. */
+:root {
+  color-scheme: light;
+  --cover: #38203a;
+  --cover-line: #6b4f6d;
+  --on-cover: #ffffff;
+  --on-cover-soft: #d9c8d9;
+  --field: #ffffff;
+  --field-ink: #23152a;
+  --field-soft: #6a5e70;
+  --desk: #eeecf0;
+  --panel: #f8f7f9;
+  --ink: #23152a;
+  --soft: #5f5367;
+  --line: #d2ccd6;
+  --edge: #85798c; /* 3:1 on the desk, for the outline of a control */
+  --act: #6a2f6b;
+  --act-over: #512152;
+  --on-act: #ffffff;
+  --paper: #ffffff;
+  --paper-edge: #dcd6df;
+  --print: #1c1a1d;
+  --print-soft: #69636d;
+  --gold: #ffd23f;
+  --on-gold: #1c1a1d;
+  --thread: #bd8500;
+  --gone: #fbe0d8;
+  --gone-ink: #86290f;
+  --come: #cdebe4;
+  --come-ink: #0a5046;
+  --problem: #9c2f18;
+  --lift: 0 1px 1px rgb(35 21 42 / 6%), 0 18px 40px -18px rgb(35 21 42 / 35%);
+
+  --gutter: clamp(1.25rem, 5vw, 4rem);
+  --round: 0.625rem;
+  --quick: 160ms;
+  --settle: 420ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --wide-face: 112%;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --cover: #2a162d;
+  --cover-line: #6b4f6d;
+  --on-cover-soft: #cbb8cc;
+  --field: #1b0f1e;
+  --field-ink: #f4eef5;
+  --field-soft: #b5a7b8;
+  --desk: #140b17;
+  --panel: #1d1221;
+  --ink: #f2ecf3;
+  --soft: #b9acbd;
+  --line: #3b2c40;
+  --edge: #8b7a91;
+  --act: #e3b7e5;
+  --act-over: #f2d5f3;
+  --on-act: #2a142d;
+  --paper: #251a2a;
+  --paper-edge: #413146;
+  --print: #f0eaf1;
+  --print-soft: #b0a4b5;
+  --thread: #f5c22b;
+  --gone: #5c2618;
+  --gone-ink: #ffdacd;
+  --come: #0f4a41;
+  --come-ink: #cdf3eb;
+  --problem: #ffab94;
+  --lift: 0 1px 1px rgb(0 0 0 / 30%), 0 18px 40px -18px rgb(0 0 0 / 70%);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-block: 1.5rem 6rem;
+  background: var(--desk);
+}
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--desk);
+  color: var(--ink);
+  font: 400 1.0625rem/1.55 var(--sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+blockquote {
+  margin: 0;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.15;
+  text-wrap: balance;
+  font-weight: 650;
+}
+h1 {
+  font-size: clamp(2.375rem, 1.65rem + 3.1vw, 4.125rem);
+  font-stretch: var(--wide-face);
+  line-height: 1.02;
+  letter-spacing: -0.032em;
+}
+h2 {
+  font-size: clamp(1.375rem, 1.2rem + 0.8vw, 1.75rem);
+  font-stretch: var(--wide-face);
+  letter-spacing: -0.016em;
+}
+h3 {
+  font-size: 1.0625rem;
+}
+p {
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+.bullets {
+  display: grid;
+  gap: 0.5rem;
+}
+.bullets li {
+  padding-left: 1.25rem;
+  position: relative;
+  max-width: 64ch;
+}
+.bullets li::before {
+  content: "";
+  position: absolute;
+  left: 0.125rem;
+  top: 0.72em;
+  width: 0.5rem;
+  height: 1.5px;
+  background: var(--edge);
+}
+a {
+  color: var(--act);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+button,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid var(--act);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.icon {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hush {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.small {
+  font-size: 0.9375rem;
+  color: var(--soft);
+}
+main {
+  flex: 1;
+}
+.whole {
+  white-space: nowrap;
+}
+.wrap {
+  width: min(100% - 2 * var(--gutter), 76rem);
+  margin-inline: auto;
+}
+.stack {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.stack > * {
+  min-width: 0;
+}
+.desk {
+  padding-block: clamp(2rem, 5vw, 3.5rem) clamp(3rem, 7vw, 5.5rem);
+  display: grid;
+  gap: clamp(2.5rem, 6vw, 4.5rem);
+}
+.desk > * {
+  min-width: 0;
+}
+
+/* Controls are round. Documents are square. */
+.go,
+.quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.55rem 1.25rem;
+  border-radius: var(--round);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color var(--quick), color var(--quick), transform var(--quick);
+}
+.go {
+  border: 0;
+  background: var(--act);
+  color: var(--on-act);
+}
+.go:hover:enabled,
+a.go:hover {
+  background: var(--act-over);
+}
+.go:active:enabled,
+.quiet:active {
+  transform: translateY(1px);
+}
+.go:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.quiet {
+  border: 1px solid var(--edge);
+  background: transparent;
+  color: var(--ink);
+}
+.quiet:hover {
+  background: color-mix(in srgb, var(--act) 10%, transparent);
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--act);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+.link:hover {
+  text-decoration-thickness: 2px;
+}
+.link .icon {
+  width: 1em;
+  height: 1em;
+}
+code {
+  font: 500 0.9375em/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+@media print {
+  .top nav,
+  .tabs,
+  .theme,
+  .thread {
+    display: none !important;
+  }
+}

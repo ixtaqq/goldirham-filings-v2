@@ -1,0 +1,359 @@
+.picker {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: clamp(1.5rem, 3.5vw, 2.25rem);
+}
+.picker label {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  align-items: center;
+  font-weight: 550;
+}
+.picker select {
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.4rem 2.5rem 0.4rem 0.9rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--round);
+  appearance: none;
+  background: var(--field)
+    linear-gradient(45deg, transparent 50%, var(--field-ink) 50%) no-repeat calc(100% - 1.2rem) 52% / 6px 6px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--field-ink) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--field-ink) 50%);
+  background-position: calc(100% - 1.35rem) 54%, calc(100% - 1rem) 54%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+  color: var(--field-ink);
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+.picker optgroup,
+.picker option {
+  background: var(--field);
+  color: var(--field-ink);
+}
+.go.light {
+  min-height: 3rem;
+  background: var(--on-cover);
+  color: #38203a;
+}
+.go.light:hover:enabled {
+  background: #f1dff2;
+}
+@media (min-width: 48rem) {
+  .picker {
+    grid-template-columns: 1fr 1fr;
+    align-items: end;
+    gap: 1rem;
+  }
+  .picker label {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+}
+@media (min-width: 64rem) {
+  .picker {
+    grid-template-columns: 1.1fr 1fr 1fr 1.3fr auto;
+  }
+  .picker > p {
+    grid-column: 1 / -1;
+  }
+}
+
+:root {
+  --c-edited: #7b3d7c;
+  --c-added: #17806f;
+  --c-removed: #c04a28;
+  --c-same: #cfc8d3;
+}
+:root[data-theme="dark"] {
+  --c-edited: #cf9bd1;
+  --c-added: #3fb5a1;
+  --c-removed: #e2795a;
+  --c-same: #4a3a50;
+}
+.result {
+  gap: clamp(1.75rem, 4vw, 2.75rem);
+}
+/* One sliver for each paragraph, so the bar shows how much of the section was touched. */
+.tally {
+  display: flex;
+  gap: 3px;
+  height: 1.75rem;
+}
+.tally i {
+  flex-basis: 0;
+  min-width: 4px;
+  background: currentColor;
+  transform-origin: left;
+  animation: grow 560ms var(--ease) backwards;
+}
+.tally .edited {
+  color: var(--c-edited);
+}
+.tally .added {
+  color: var(--c-added);
+  animation-delay: 90ms;
+}
+.tally .removed {
+  color: var(--c-removed);
+  animation-delay: 160ms;
+}
+.tally .same {
+  color: var(--c-same);
+  animation-delay: 220ms;
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.filter a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--edge);
+  border-radius: 99px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.filter a::before {
+  content: "";
+  width: 0.7rem;
+  height: 0.7rem;
+  background: currentColor;
+}
+.filter a:not([class])::before {
+  display: none;
+}
+.filter .edited::before {
+  color: var(--c-edited);
+}
+.filter .added::before {
+  color: var(--c-added);
+}
+.filter .removed::before {
+  color: var(--c-removed);
+}
+.filter span {
+  color: var(--soft);
+}
+.filter a:hover {
+  background: color-mix(in srgb, var(--act) 10%, transparent);
+}
+.filter a[aria-current] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--desk);
+}
+.filter a[aria-current] span {
+  color: inherit;
+}
+.review {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 64rem) {
+  .review {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .review > :not(.filter, .switch) {
+    grid-column: 1 / -1;
+  }
+}
+.switch {
+  display: inline-flex;
+  justify-self: start;
+  padding: 3px;
+  border: 1px solid var(--edge);
+  border-radius: 0.8rem;
+}
+.switch label {
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+}
+.switch span {
+  display: grid;
+  place-items: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 0.6rem;
+  font-weight: 550;
+  transition: background-color var(--quick), color var(--quick);
+}
+.switch input:checked + span {
+  background: var(--act);
+  color: var(--on-act);
+}
+.switch input:focus-visible + span {
+  outline: 3px solid var(--act);
+  outline-offset: 3px;
+}
+
+.changes {
+  display: grid;
+  gap: 2.5rem;
+  margin-top: 0.75rem;
+}
+.changes > li {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+.changes h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.kind {
+  padding: 0.1rem 0.6rem;
+  border-radius: 4px;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  color: #fff;
+  background: var(--c-edited);
+}
+.kind.added {
+  background: var(--c-added);
+}
+.kind.removed {
+  background: var(--c-removed);
+}
+[data-theme="dark"] .kind {
+  color: #1c1021;
+}
+.sides {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 64rem) {
+  .changes > li:has(> .sheet) {
+    grid-template-columns: minmax(0, 3.5fr) minmax(0, 8.5fr);
+    gap: 3rem;
+  }
+  .changes > li:has(> .sheet) h3 {
+    position: sticky;
+    top: 1.5rem;
+    align-self: start;
+    display: grid;
+    justify-items: start;
+  }
+  .sides {
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    align-items: start;
+  }
+  .sides .later {
+    grid-column: 2;
+  }
+}
+
+/* The redline: what a lawyer's pen would do to the earlier filing. */
+.redline .print {
+  white-space: pre-wrap;
+}
+del,
+ins {
+  text-decoration: none;
+  background-repeat: no-repeat;
+}
+del {
+  color: var(--gone-ink);
+  background-image:
+    linear-gradient(currentColor, currentColor), linear-gradient(var(--gone), var(--gone));
+  background-position: 0 56%, 0 0;
+  background-size: 100% 1.5px, 100% 100%;
+}
+ins {
+  color: var(--come-ink);
+  background-image:
+    linear-gradient(currentColor, currentColor), linear-gradient(var(--come), var(--come));
+  background-position: 0 100%, 0 0;
+  background-size: 100% 1.5px, 100% 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .redline del,
+  .redline ins {
+    transition: background-size 700ms cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  .redline ins {
+    transition-delay: 220ms;
+  }
+  .redline[data-waiting] del,
+  .redline[data-waiting] ins {
+    background-size: 0 1.5px, 0 100%;
+    transition: none;
+  }
+}
+/* Said aloud, because colour and a line through a word are silent. */
+del::before,
+del::after,
+ins::before,
+ins::after {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+del::before {
+  content: " [removed: ";
+}
+ins::before {
+  content: " [added: ";
+}
+del::after,
+ins::after {
+  content: "] ";
+}
+@media (forced-colors: active) {
+  del {
+    text-decoration: line-through;
+  }
+  ins {
+    text-decoration: underline;
+  }
+}
+.key del,
+.key ins {
+  padding-inline: 0.15em;
+}
+.fold {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.75rem;
+  min-height: 1.5rem;
+  margin-inline: 0.35rem;
+  padding: 0;
+  border: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--act) 14%, transparent);
+  color: var(--act);
+  font: 700 1rem/1 var(--sans), sans-serif;
+  vertical-align: baseline;
+  position: relative;
+}
+.fold::after {
+  content: "";
+  position: absolute;
+  inset: -0.6rem 0;
+}
+.fold:hover {
+  background: color-mix(in srgb, var(--act) 26%, transparent);
+}
