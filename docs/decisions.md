@@ -2,6 +2,10 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: AWS isn't Amazon
+
+Asked for AWS revenue in the quarter ended June 30, 2026, the live site gave all of Amazon's: $200,606 million. "Azure" gave all of Microsoft's. Both were stored as other names for the company, so nothing in the question looked unexplained. They are now stored as names of a part. They still show which company is meant, but the company's total no longer answers for them.
+
 ## 2026-12-24: Test search with everyday wording, and let meaning count half as much as words
 
 The practice questions borrow the filings' own words, so 93% was too hopeful. `evals/dev-everyday.jsonl` asks the same 59 questions the way a visitor might: "How many people work at Alphabet?" instead of "employees". The accepted quotes are the same. The questions were written and saved before any search was run on them. The AI that builds this project wrote them, not visitors.

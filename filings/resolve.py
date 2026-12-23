@@ -129,7 +129,7 @@ def find_companies(question: str) -> list[str]:
     found: dict[str, int] = {}
     for company in COMPANIES:
         # A ticker counts only in capitals, so "mu" or "on" in a sentence is left alone.
-        for name in (*company.aliases, company.ticker):
+        for name in company.names:
             match = re.search(rf"(?<!\w){re.escape(name)}(?!\w)", question)
             if match and match.start() < found.get(company.ticker, len(question) + 1):
                 found[company.ticker] = match.start()
@@ -385,6 +385,7 @@ def is_plain_figure(question: str, scope: Scope) -> bool:
         return False
     rest = GROWTH.sub(" ", question)
     for company in COMPANIES:
+        # A part's name stays in, so it counts as a word the company's total doesn't explain.
         for name in (*company.aliases, company.ticker):
             rest = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", rest)
     patterns = [ENDED, MONTH_QUARTER, QUARTER, QUARTER_NO_YEAR, FISCAL_YEAR, FORM]

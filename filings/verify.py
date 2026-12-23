@@ -335,12 +335,12 @@ def _check_company(
     sources |= {c.ticker for c in COMPANIES for f in facts if f.cik == c.cik}
     named = [
         c for c in COMPANIES
-        if any(re.search(rf"(?<!\w){re.escape(a)}(?!\w)", text) for a in (*c.aliases, c.ticker))
+        if any(re.search(rf"(?<!\w){re.escape(a)}(?!\w)", text) for a in c.names)
     ]  # fmt: skip
     if not named or any(c.ticker in sources for c in named):
         strangers = [
             c for c in named
-            if c.ticker not in sources and not any(a in quotes for a in (*c.aliases, c.ticker))
+            if c.ticker not in sources and not any(a in quotes for a in c.names)
         ]  # fmt: skip
         return [f"The evidence doesn't mention {c.name}." for c in strangers]
     return [f"The evidence is from another company, not {named[0].name}."]
