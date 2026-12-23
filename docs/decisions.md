@@ -2,6 +2,20 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: Intel's annual reports are split by their own index
+
+Intel's 10-Ks have no Item headings, and their parts change order from year to year. They were kept whole, so "risk factors" searched all 500,000 characters. Parser `v2.4` now splits both into 12 parts.
+
+- It uses the report's own contents list and its "Form 10-K Cross-Reference Index", which gives the pages of each Item. Nothing is guessed. Every heading in the contents must be on a page the index gives its Item, and appear in the body once, in the listed order. If one doesn't, the whole report stays in one piece.
+- A part printed in two places is one section: "Sales and Marketing" comes after the risk factors in the 2024 report, and is stored with Business.
+- The index gives some pages to two Items. Pages 13 to 20 of the 2024 report are both Business and Management's Discussion. They go where the report's own heading puts them.
+- Legal proceedings are a note to the statements, so they stay in Item 8. Trading plans (Rule 10b5-1) go to Item 9B, though the index doesn't list them.
+- The cover and the warning about forecasts are left out, as in every other filing.
+
+All 96 filings were split with the old and the new parser. Only Intel's two changed. Migration `0006` marks the others as current, so their embeddings are kept. Intel's two need 641 new ones, which fits in a day's free allowance.
+
+Release questions 25 and 49 quote one of these reports. Only the name of the section changed for them, so their checks were cleared and **the owner has to check both again**. `eval check` finds every source of all 60.
+
 ## 2026-12-24: Code works out the change between two quoted numbers
 
 In a practice run a model wrote "an increase of 200 employees" by subtracting two headcounts itself. That was right, and still refused, because a model's arithmetic can't be trusted. Now the model points at the two numbers it quoted and code subtracts them. The answer says "This is calculated: 6,200 less 6,000" and shows both quotes.
