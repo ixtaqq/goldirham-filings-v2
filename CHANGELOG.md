@@ -16,6 +16,7 @@ The first release. It comes before the release test of AI answers, so treat thos
 - Thirteen more company figures, and total cash with short-term investments.
 - Changes between two quoted numbers, worked out by code and not by the AI model.
 - "Since last quarter" uses a new annual report, and says so.
+- "Revenue in 2025" means the company's own fiscal year, and the answer says when that year ended if it isn't in December.
 - Search by meaning as well as by words, on Cloudflare's free plan.
 - A picture and a title when a link to the site is shared.
 - A weekly check that fails when a real question gets no real answer.

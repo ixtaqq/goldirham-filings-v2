@@ -39,6 +39,11 @@ MONTH_QUARTER = re.compile(
     re.I,
 )
 FISCAL_YEAR = re.compile(r"\b(?:fiscal(?:\s+year)?|fy)\s*'?(20\d\d|\d\d)\b", re.I)
+# "Revenue in 2025", with no "fiscal". Only figures are read this way.
+BARE_YEAR = re.compile(
+    r"\b(?:in|for|during|of|from|to|and|between|versus|vs\.?|than|year|calendar)\s+(20\d\d)\b",
+    re.I,
+)
 FORM = re.compile(r"\b(10-?[KQ])s?\b|\b(annual|quarterly)\s+(?:reports?|filings?)\b", re.I)
 LATEST = re.compile(
     r"\b(?:most\s+recent|latest|newest|last|past)\s+(?:(two|three|four|five|six|[2-6])\s+)?"
@@ -274,6 +279,9 @@ def resolve(
         if day and any(f.period_end == day for f in mine):
             refs.append(_Ref(ended=day))
 
+    if not refs and not since and not since_quarter:
+        refs = _fiscal_years(question, scope, by_company)
+
     fourth = next((r for r in refs if r.quarter == 4), None)
     if fourth is None and (loose := QUARTER_NO_YEAR.search(question)) and not refs:
         number = ORDINALS.get((loose[1] or "").lower()) or int(loose[2])
@@ -338,6 +346,31 @@ def resolve(
         newest = [f for f in mine if scope.length != "year" or f.form == "10-K"][:1]
         scope.filings, scope.narrowed = newest, bool(newest)
     return scope
+
+
+def _fiscal_years(question: str, scope: Scope, by_company: dict[str, list[Filing]]) -> list[_Ref]:
+    """Annual reports for "revenue in 2025". A year without one, such as "debt due in 2027",
+    counts only when the question asks for nothing but that year's figure."""
+    years = [int(y) for y in BARE_YEAR.findall(question)]
+    if not years or not scope.concept or scope.topics or scope.length not in (None, "year"):
+        return []
+    refs = [_Ref(form="10-K", fiscal_year=y) for y in years]
+    held = [f for mine in by_company.values() for f in mine if any(r.matches(f) for r in refs)]
+    if len(held) < len(refs) * len(by_company) and unexplained(
+        BARE_YEAR.sub(" ", question), scope.concept
+    ):
+        return []
+    # A year that doesn't end near December isn't the year most people have in mind.
+    for filing in held:
+        year, end = filing.fiscal_year or filing.period_end.year, filing.period_end
+        if end.month == 12 or (end.month == 1 and end.day <= 7):
+            continue
+        name = BY_TICKER[filing.ticker].name
+        note = f"{name}'s fiscal {year} ended {end:%B} {end.day}, {end.year}."
+        if end.month < 6:
+            note += f" Most of calendar {year} is in its fiscal {year + 1}."
+        scope.note = f"{scope.note} {note}".strip()
+    return refs
 
 
 def _around_a_year_end(scope: Scope, mine: list[Filing], quarters: list[Filing]) -> list[Filing]:
@@ -426,8 +459,12 @@ def is_plain_figure(question: str, scope: Scope) -> bool:
         return False
     if len(scope.filings) != 1:
         return False
-    end = scope.filings[0].period_end
+    filing = scope.filings[0]
+    end = filing.period_end
     dated = AS_OF.sub(lambda m: " " if _parse_date(m[1]) == end else m[0], question)
+    if filing.form == "10-K":
+        year = filing.fiscal_year or end.year
+        dated = BARE_YEAR.sub(lambda m: " " if int(m[1]) == year else m[0], dated)
     return not unexplained(dated, scope.concept)
 
 
