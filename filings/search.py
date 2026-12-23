@@ -15,6 +15,8 @@ from filings.errors import NotFound
 from filings.resolve import Filing, Scope, sections_for, topic_text
 
 RRF = 60
+# A place in the ranking by meaning counts a quarter of the same place in the ranking by words.
+MEANING = 0.25
 CANDIDATES = 50
 # When the question names no filing, each newer filing of the same company costs 10%.
 RECENCY = 0.9
@@ -110,11 +112,11 @@ def keywords(question: str) -> str:
     return text
 
 
-def fuse(rankings: Sequence[Sequence[int]]) -> list[tuple[int, float]]:
+def fuse(words: Sequence[int], meaning: Sequence[int] = ()) -> list[tuple[int, float]]:
     scores: dict[int, float] = {}
-    for ranking in rankings:
+    for weight, ranking in ((1, words), (MEANING, meaning)):
         for place, item in enumerate(ranking, start=1):
-            scores[item] = scores.get(item, 0.0) + 1 / (RRF + place)
+            scores[item] = scores.get(item, 0.0) + weight / (RRF + place)
     return sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))
 
 
@@ -195,7 +197,7 @@ def _rank(
         rankings.append([int(r[0]) for r in rows])
     if not any(rankings) and sections:
         return _rank(conn, words, vector, model, accessions, [], ages)
-    fused = [(i, score * RECENCY ** ages.get(found[i], 0)) for i, score in fuse(rankings)]
+    fused = [(i, score * RECENCY ** ages.get(found[i], 0)) for i, score in fuse(*rankings)]
     return [i for i, _ in sorted(fused, key=lambda pair: (-pair[1], pair[0]))]
 
 

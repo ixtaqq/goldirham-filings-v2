@@ -54,7 +54,10 @@ function Scores({ data }: { data: Accuracy }) {
       </section>
       <section className="stack">
         <h2>Finding the right passage</h2>
-        <p>Measured on questions used during development, so expect lower numbers on new ones.</p>
+        <p>
+          Measured on 96 filings with questions used during development, so expect lower numbers on new
+          ones.
+        </p>
         <div className="finds">
           {data.retrieval.map((row) => (
             <div key={row.search}>
