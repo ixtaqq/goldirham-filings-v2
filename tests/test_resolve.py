@@ -6,7 +6,7 @@ from datetime import date
 import pytest
 
 from filings import facts as fin
-from filings.resolve import is_plain_figure, resolve, without_filing
+from filings.resolve import Filing, is_plain_figure, resolve, without_filing
 from filings.search import load_filings
 
 
@@ -61,6 +61,19 @@ def test_segment_figures_are_not_answered_with_the_company_total(filings):
     for question in ("What was NVIDIA's Data Center revenue last quarter?",
                      "What was NVIDIA's revenue from China in its latest 10-Q?"):  # fmt: skip
         assert not is_plain_figure(question, resolve(question, filings))
+
+
+@pytest.mark.parametrize(("question", "ticker"), [
+    ("What was AWS revenue for the quarter ended June 30, 2026?", "AMZN"),
+    ("What was Azure revenue for the fiscal year ended June 30, 2026?", "MSFT"),
+])  # fmt: skip
+def test_a_part_that_names_its_company_is_still_only_a_part(question, ticker):
+    """The live site once answered these with all of Amazon's and all of Microsoft's revenue."""
+    end = date(2026, 6, 30)
+    held = Filing("x", ticker, "10-K" if ticker == "MSFT" else "10-Q", end, end, 2026, None)
+    scope = resolve(question, [held])
+    assert (scope.tickers, scope.kind) == ([ticker], "figure")
+    assert not is_plain_figure(question, scope)
 
 
 def test_periods_and_lengths_pick_the_right_figure(conn):

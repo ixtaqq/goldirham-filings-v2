@@ -11,14 +11,22 @@ class Company:
     # Names a question may use. Matched as whole words; case matters for those that are
     # also ordinary words ("Meta", "Intel").
     aliases: tuple[str, ...]
+    # Names of a part that only this company has. "AWS revenue" is a question about Amazon, but
+    # Amazon's revenue isn't the answer.
+    parts: tuple[str, ...] = ()
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Everything that shows a question or sentence is about this company."""
+        return (*self.aliases, *self.parts, self.ticker)
 
 
 COMPANIES: tuple[Company, ...] = (
     Company("NVDA", "NVIDIA", 1045810, ("NVIDIA", "Nvidia", "nvidia")),
     Company("AMD", "AMD", 2488, ("AMD", "Advanced Micro Devices", "amd")),
     Company("AVGO", "Broadcom", 1730168, ("Broadcom", "broadcom")),
-    Company("MSFT", "Microsoft", 789019, ("Microsoft", "microsoft", "Azure")),
-    Company("AMZN", "Amazon", 1018724, ("Amazon", "amazon", "AWS")),
+    Company("MSFT", "Microsoft", 789019, ("Microsoft", "microsoft"), ("Azure",)),
+    Company("AMZN", "Amazon", 1018724, ("Amazon", "amazon"), ("AWS",)),
     Company("GOOGL", "Alphabet", 1652044, ("Alphabet", "Google", "google", "GOOG")),
     Company("META", "Meta", 1326801, ("Meta", "Facebook")),
     Company("INTC", "Intel", 50863, ("Intel", "intel")),
