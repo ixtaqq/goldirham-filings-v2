@@ -26,7 +26,7 @@ Five of the ten without an answer ask about periods that end in 2027 or later. E
 
 - `uv run filings eval review --questions evals/heldout-v2.jsonl` opens the page for checking them, on the owner's own computer only.
 - `uv run filings eval check --questions evals/heldout-v2.jsonl` confirms that every source is still in the loaded filings. Run it after any parser change.
-- `eval run` and `eval retrieval` refuse this set until every question is checked.
+- `eval run` and `eval retrieval` refuse this set until every question is checked. The owner checked all 60 on 2026-12-23, so nothing blocks them now. Don't run either before release: a second run would no longer be a fair test.
 
 `checked_by` and `checked_at` are filled in only by the owner's own click on that page. Whoever changes a question must set both back to `null` and say what changed in `changed`, so that it gets checked again.
 
