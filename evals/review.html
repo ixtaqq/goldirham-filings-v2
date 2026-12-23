@@ -78,7 +78,7 @@ function card(row) {
   const wrong = el("button", {type: "button", textContent: "Something's wrong", onclick: () => { why.hidden = !why.hidden; if (!why.hidden) note.focus(); }});
   const undo = el("button", {type: "button", textContent: "Undo", onclick: () => save("clear")});
   const box = el("article", {id: row.id},
-    el("p", {className: "kind", textContent: KIND[row.type]}), el("h2", {textContent: row.question}),
+    el("p", {className: "kind", textContent: `Question ${rows.indexOf(row) + 1} of ${rows.length}: ${KIND[row.type].toLowerCase()}`}), el("h2", {textContent: row.question}),
     el("p", {className: "answer", textContent: none ? "Expected: the product says it can't answer. " + row.notes : "Expected answer: " + row.answer}),
     ...row.sources.map(source), el("div", {className: "do"}, right, wrong, undo, state), why, error);
   function draw() {
