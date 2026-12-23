@@ -1,6 +1,6 @@
 {
   "updated": "2026-12-23",
-  "summary": "The release test hasn't been run yet. It needs 60 new questions checked by hand and live AI models. Until then, only search has been measured.",
+  "summary": "The release test hasn't been run yet. Its 60 questions were checked by hand on December 23, 2026, and it runs once, just before release. Until then, only search has been measured.",
   "rows": [
     { "measure": "Accepted evidence in the top 10 results", "target": "at least 85%", "result": null, "note": "The first version reached 83% on its own test." },
     { "measure": "Unanswerable questions declined", "target": "at least 90%", "result": null, "note": "The first version declined 2 of 4." },
