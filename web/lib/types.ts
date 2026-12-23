@@ -70,6 +70,7 @@ export type AnswerResult = {
   not_found: string[];
   removed: number;
   scope: string;
+  note: string;
   closest: Passage[];
   nearest_filings: FilingInfo[];
   nearest_facts: FactView[];

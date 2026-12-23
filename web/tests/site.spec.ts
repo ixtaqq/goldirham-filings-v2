@@ -13,7 +13,7 @@ async function ask(page: Page, question: string) {
 async function reply(page: Page, result: object) {
   const full = {
     status: "answered", question: "Q", message: "", claims: [], not_found: [], removed: 0,
-    scope: "", closest: [], nearest_filings: [], nearest_facts: [], comparison: null,
+    scope: "", note: "", closest: [], nearest_filings: [], nearest_facts: [], comparison: null,
     search_mode: null, model: null, resets_at: null, ...result,
   };
   const body = `event: stage\ndata: "finding"\n\nevent: answer\ndata: ${JSON.stringify(full)}\n\n`;
@@ -268,6 +268,16 @@ test("with no AI at all, a text question still gives passages to read", async ({
   await expect(page.getByText("The AI models aren't responding")).toBeVisible();
   await page.getByRole("link", { name: "Read this passage" }).first().click();
   await expect(page.locator("mark")).toBeVisible();
+});
+
+test("an answer says when it compares a new annual report with the quarter before", async ({
+  page,
+}) => {
+  const note = "Broadcom's newest report is its 10-K, so this compares it with the 10-Q before it.";
+  const claim = { text: "Inventory rose.", quotes: [], facts: [], computed: false };
+  await reply(page, { note, claims: [claim] });
+  await ask(page, "How did Broadcom's inventory change since last quarter?");
+  await expect(page.locator(".asked")).toContainText(note);
 });
 
 test("filing text is shown as text, never run as HTML", async ({ page }) => {

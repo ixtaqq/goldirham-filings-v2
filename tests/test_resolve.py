@@ -117,6 +117,47 @@ def test_since_last_quarter_compares_the_newest_two(two_quarters, question):
     ]  # fmt: skip
 
 
+@pytest.fixture
+def after_a_year_end(two_quarters):
+    """The newest filing is a 10-K, as Broadcom's was in December 2026."""
+    annual = replace(two_quarters[-1], accession="annual", form="10-K", fiscal_period="FY",
+                     period_end=date(2026, 10, 25))  # fmt: skip
+    return [*two_quarters, annual]
+
+
+@pytest.mark.parametrize("question", [
+    "What changed in NVIDIA's risk factors since last quarter?",
+    "What changed at NVIDIA since the last quarter?",
+    "How did NVIDIA's inventory change since last quarter?",
+])  # fmt: skip
+def test_since_last_quarter_includes_a_new_annual_report(after_a_year_end, question):
+    scope = resolve(question, after_a_year_end)
+    assert scope.kind == "comparison"
+    assert [(f.form, str(f.period_end)) for f in scope.filings] == [
+        ("10-Q", "2026-07-26"), ("10-K", "2026-10-25"),
+    ]  # fmt: skip
+    assert scope.note == (
+        "NVIDIA's newest report is its 10-K, so this compares it with the 10-Q before it."
+    )
+
+
+def test_a_year_is_never_compared_with_a_quarter(after_a_year_end):
+    scope = resolve("How did NVIDIA's revenue change since last quarter?", after_a_year_end)
+    assert [(f.form, str(f.period_end)) for f in scope.filings] == [
+        ("10-Q", "2026-04-26"), ("10-Q", "2026-07-26"),
+    ]  # fmt: skip
+    assert "no separate figure for the last quarter" in scope.note
+
+
+@pytest.mark.parametrize("question", [
+    "What changed in NVIDIA's risk factors since the previous 10-Q?",
+    "What changed in NVIDIA's latest 10-Q?",
+])  # fmt: skip
+def test_a_question_about_10_qs_still_compares_10_qs(after_a_year_end, question):
+    scope = resolve(question, after_a_year_end)
+    assert ([f.form for f in scope.filings], scope.note) == (["10-Q", "10-Q"], "")
+
+
 @pytest.mark.parametrize("question", [
     "What was NVIDIA's revenue last quarter?",
     "What did NVIDIA say about export controls last quarter?",

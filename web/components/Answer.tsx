@@ -60,6 +60,11 @@ export function Answer({ result, canConnect, example = false, companies, onAsk }
         <h2 id="question" tabIndex={-1}>
           <Words>{result.question}</Words>
         </h2>
+        {result.note && (
+          <p className="small">
+            <Words>{result.note}</Words>
+          </p>
+        )}
         {heading && (
           <State
             heading={heading}

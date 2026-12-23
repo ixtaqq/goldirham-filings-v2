@@ -161,6 +161,7 @@ class AnswerResult(BaseModel):
     not_found: list[str] = Field(default_factory=list)
     removed: int = Field(default=0, description="Drafted claims dropped for failing a check")
     scope: str = ""
+    note: str = Field(default="", description="Which filings were compared, and why")
     closest: list[Passage] = Field(default_factory=list)
     nearest_filings: list[FilingInfo] = Field(default_factory=list)
     nearest_facts: list[FactView] = Field(
@@ -297,7 +298,7 @@ def answer_events(
         conn, question, scope, embedder, gateway.config.embedding_model, asked, parts
     )
     base = AnswerResult(
-        status="declined", question=question, scope=scope.label, comparison=link,
+        status="declined", question=question, scope=scope.label, note=scope.note, comparison=link,
         search_mode=bundle.mode, closest=list(bundle.passages.values())[:3],
         nearest_facts=_other_lengths(conn, scope, asked, parts),
     )  # fmt: skip

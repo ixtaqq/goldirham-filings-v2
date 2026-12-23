@@ -66,6 +66,12 @@ CONCEPTS: dict[str, tuple[str, ...]] = {
     "goodwill": ("Goodwill",),
     "cash and short-term investments": ("CashCashEquivalentsAndShortTermInvestments",),
 }  # fmt: skip
+# Amounts at the end of a period. A 10-K gives them as of the same day as its last quarter would.
+BALANCES = frozenset({
+    "cash and cash equivalents", "total assets", "total liabilities", "shareholders' equity",
+    "inventory", "long-term debt", "accounts receivable", "accounts payable", "current assets",
+    "current liabilities", "goodwill", "cash and short-term investments",
+})  # fmt: skip
 # Balance sheets name this line in three ways. Each counts only investments held as current.
 SHORT_TERM = {
     "ShortTermInvestments": "short-term investments",
