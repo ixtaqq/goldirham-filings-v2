@@ -31,8 +31,8 @@ from filings.search import to_halfvec
 ROOT = Path(__file__).parent.parent
 FIXTURES = ROOT / "evals" / "fixtures"
 FREE = [
-    "nvidia/nemotron-3.5-super-vl:free", "particle-ai/particle-1:free",
-    "prime-intellect/intellect-4:free", "nvidia/nemotron-3.5-embed-1b:free",
+    "particle-ai/particle-1:free", "prime-intellect/intellect-4:free",
+    "nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3.5-embed-1b:free", "test/embed:free",
 ]  # fmt: skip
 USED = "ai_budget, ai_calls, model_catalogue, rate_limits, answers, query_embeddings, comparisons"
 
@@ -139,7 +139,8 @@ def provider() -> Provider:
 @pytest.fixture
 def make_gateway(conn: db.Conn, provider: Provider) -> Callable[..., Gateway]:
     def make(visitor_key: str | None = None, **changes: Any) -> Gateway:
-        values = {"openrouter_api_key": "or-key", **changes}
+        values = {"openrouter_api_key": "or-key", "embedding_model": "openrouter:test/embed:free",
+                  **changes}  # fmt: skip
         config = Settings(_env_file=None, **values)  # type: ignore[call-arg]
         http = httpx.Client(transport=httpx.MockTransport(provider.handle))
         return Gateway(conn, config, http, visitor_key)

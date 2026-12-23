@@ -111,6 +111,16 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
+test("people see who receives their question before they ask", async ({ page }) => {
+  await page.goto("/");
+  const notice = page.locator("#hint");
+  await expect(notice).toBeVisible();
+  for (const company of ["OpenRouter", "Particle AI", "Prime Intellect"]) {
+    await expect(notice).toContainText(company);
+  }
+  await expect(notice.getByRole("link")).toHaveAttribute("href", /docs\/providers\.md$/);
+});
+
 test("every page fits a screen 320 pixels wide", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   for (const path of PATHS) {

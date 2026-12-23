@@ -40,7 +40,7 @@ def test_a_supported_answer_links_the_exact_words(conn, make_gateway, provider, 
     row = conn.execute("SELECT text FROM sections WHERE accession = %s AND item = %s",
                        (quote.accession, quote.section)).fetchone()  # fmt: skip
     assert row[0][quote.start : quote.end] == quote.text == QUOTE
-    assert result.model == "openrouter:nvidia/nemotron-3.5-super-vl:free"
+    assert result.model == "openrouter:particle-ai/particle-1:free"
 
 
 def test_code_writes_the_figure_not_the_model(conn, make_gateway, provider):
@@ -230,12 +230,12 @@ def test_another_model_repairs_when_the_first_is_busy(conn, make_gateway, provid
     result = answer(conn, make_gateway(), ASK)
     assert result.status == "answered"
     assert result.model == (
-        "openrouter:nvidia/nemotron-3.5-super-vl:free and openrouter:particle-ai/particle-1:free"
+        "openrouter:particle-ai/particle-1:free and openrouter:prime-intellect/intellect-4:free"
     )
 
 
 def test_a_failing_embedding_service_is_left_alone_for_a_while(conn, make_gateway, provider):
-    model = "openrouter:nvidia/nemotron-3.5-embed-1b:free"
+    model = "openrouter:test/embed:free"
     conn.execute(
         "INSERT INTO embeddings SELECT id, %s, '[1,2,3]'::halfvec FROM chunks LIMIT 1", (model,)
     )

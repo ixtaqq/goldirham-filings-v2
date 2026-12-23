@@ -134,7 +134,7 @@ def test_a_refusal_never_repeats_the_contact(monkeypatch):
 
 
 def test_embedding_resumes_where_the_quota_stopped_it(conn, make_gateway, provider):
-    model = "openrouter:nvidia/nemotron-3.5-embed-1b:free"
+    model = "openrouter:test/embed:free"
 
     def vectors(count):
         rows = [{"index": i, "embedding": [0.1, 0.2, 0.3]} for i in range(count)]

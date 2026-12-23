@@ -2,6 +2,7 @@
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import httpx
 import pytest
@@ -39,6 +40,31 @@ def test_a_free_name_with_a_price_is_refused(make_gateway, provider):
     with pytest.raises(Unavailable):
         ask(make_gateway(), models=["openrouter:particle-ai/particle-1:free"])
     assert provider.requests == []
+
+
+def test_nvidias_trial_models_are_never_called(make_gateway, provider):
+    """They are free, but only for trials, and NVIDIA may train on what it receives."""
+    gateway = make_gateway(
+        answer_models=["openrouter:nvidia/nemotron-3.5-super-vl:free"],
+        embedding_model="openrouter:nvidia/nemotron-3.5-embed-1b:free",
+    )
+    with pytest.raises(Unavailable):
+        ask(gateway)
+    with pytest.raises(PaidCallRefused, match="trial"):
+        gateway.embed(["text"], purpose="live")
+    assert provider.requests == []
+
+
+def test_visitors_are_told_every_company_that_receives_a_question():
+    names = {"particle-ai": "Particle AI", "prime-intellect": "Prime Intellect"}
+    ladder = map(ModelRef.parse, Settings(_env_file=None).answer_models)
+    companies = {ref.model.split("/")[0] for ref in ladder if ref.provider == "openrouter"}
+    page = Path("web/components/Ask.tsx").read_text(encoding="utf-8")
+    table = Path("docs/providers.md").read_text(encoding="utf-8")
+    for name in ("OpenRouter", *(names[company] for company in companies)):
+        assert name in page
+        assert f"| {name}" in table
+    assert "Not checked" not in table
 
 
 def test_a_model_that_left_the_catalogue_is_refused(make_gateway, provider):
@@ -96,7 +122,7 @@ def test_groq_needs_the_owner_to_confirm_no_billing(make_gateway, provider):
 ])  # fmt: skip
 def test_the_ladder_moves_down_once_per_failure(make_gateway, provider, failure):
     provider.replies = [failure, "second"]
-    assert ask(make_gateway()).model == "openrouter:particle-ai/particle-1:free"
+    assert ask(make_gateway()).model == "openrouter:prime-intellect/intellect-4:free"
     assert len(provider.chats) == 2
 
 
@@ -203,7 +229,7 @@ def test_the_daily_check_reports_models_to_act_on():
 
 
 def test_thinking_is_off_unless_the_model_requires_it(make_gateway, provider):
-    provider.thinkers = {"particle-ai/particle-1:free"}
+    provider.thinkers = {"prime-intellect/intellect-4:free"}
     provider.replies = [httpx.Response(500, json={}), "ok"]
     ask(make_gateway())
     first, second = provider.chats

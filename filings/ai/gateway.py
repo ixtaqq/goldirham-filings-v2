@@ -1,7 +1,8 @@
 """Every model call in the project goes through here.
 
-A call is sent only when it is provably free, inside today's allowance, and to a model on
-the configured ladder. Anything else is refused before a request leaves this process.
+A call is sent only when it is provably free, allowed on a public site, inside today's
+allowance, and to a model on the configured ladder. Anything else is refused before a request
+leaves this process.
 """
 
 import time
@@ -22,6 +23,8 @@ GROQ = "https://api.groq.com/openai/v1"
 GROQ_FREE_MODELS = frozenset({"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"})
 # Groq's free plan counts prompt and output together: 8,000 tokens a minute.
 GROQ_MAX_TOKENS = 8000
+# Free on OpenRouter, but NVIDIA's terms allow trials only and let it train on what it receives.
+TRIAL_ONLY = "nvidia/"
 # Thinking counts as output, so a model that always thinks needs more room to finish.
 THINKING_TOKENS = 8000
 # The longest wait for one reply, in seconds. A person is waiting for live and MCP calls.
@@ -101,7 +104,7 @@ class Gateway:
     # --- the cost guard ---------------------------------------------------------------
 
     def ensure_free(self, ref: ModelRef) -> ModelInfo | None:
-        """Raise PaidCallRefused unless this call can't cost anything."""
+        """Raise PaidCallRefused unless this call can't cost anything and its terms allow it."""
         if ref.provider == "groq":
             if ref.model not in GROQ_FREE_MODELS:
                 raise PaidCallRefused(f"{ref.model} isn't on Groq's free plan.")
@@ -110,6 +113,8 @@ class Gateway:
             return None
         if not ref.model.endswith(":free"):
             raise PaidCallRefused(f"{ref.model} isn't a free model.")
+        if ref.model.startswith(TRIAL_ONLY):
+            raise PaidCallRefused(f"{ref.model} is for trials only, not for a public site.")
         info = self.catalogue.get(ref.model)
         if info is None or not info.is_free:
             raise PaidCallRefused(f"{ref.model} isn't listed as free today.")
