@@ -13,6 +13,12 @@ from filings.db import Conn
 from filings.errors import FilingsError, QuotaSpent
 from filings.search import to_halfvec
 
+# Qwen3 was trained with an instruction before each question, and none before passages.
+QUESTION_PREFIX = {
+    "cloudflare:@cf/qwen/qwen3-embedding-0.6b": "Instruct: Given a question about a company, find"
+    " the passages of its SEC filings that answer it\nQuery:",
+}
+
 
 @dataclass
 class EmbedReport:
@@ -112,7 +118,8 @@ class QueryEmbedder:
         if self.purpose in ("live", "mcp") and self._failing(model):
             return None
         try:
-            vector = self.gateway.embed([text], purpose=self.purpose)[0]
+            prefixed = QUESTION_PREFIX.get(model, "") + text
+            vector = self.gateway.embed([prefixed], purpose=self.purpose)[0]
         except FilingsError:
             return None
         self.requests += 1

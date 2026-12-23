@@ -19,6 +19,9 @@ jobs:
       DATABASE_URL: ${{ secrets.INGEST_DATABASE_URL }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ON_FREE_PLAN: ${{ vars.CLOUDFLARE_ON_FREE_PLAN || 'false' }}
       FREE_REQUESTS_PER_DAY: ${{ vars.FREE_REQUESTS_PER_DAY || '50' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

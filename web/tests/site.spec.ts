@@ -115,7 +115,7 @@ test("people see who receives their question before they ask", async ({ page }) 
   await page.goto("/");
   const notice = page.locator("#hint");
   await expect(notice).toBeVisible();
-  for (const company of ["OpenRouter", "Particle AI", "Prime Intellect"]) {
+  for (const company of ["Cloudflare", "OpenRouter", "Particle AI", "Prime Intellect"]) {
     await expect(notice).toContainText(company);
   }
   await expect(notice.getByRole("link")).toHaveAttribute("href", /docs\/providers\.md$/);

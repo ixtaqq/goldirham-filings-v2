@@ -12,8 +12,13 @@ These need accounts or decisions that only the owner can make.
    - `SESSION_SECRET` and `PROXY_TOKEN`: two different random strings.
 2. **Check them:** `uv run filings doctor`. It also compares every company number with SEC's list.
 3. **First load:** `uv run filings migrate`, then `uv run filings ingest NVDA`. The parser has only seen saved text and small test pages, so read a few sections against the real filing before loading the rest. Done on 2026-12-23 for all 12 companies.
-4. **Embed:** on hold since 2026-12-23. OpenRouter's only free embedding models are NVIDIA's, which are for trials only, so the code refuses them and the daily task on the owner's PC is paused. Search works on words until a replacement is ready.
-   - Until then, `LIVE_SHARE`, `MCP_SHARE`, `INGEST_SHARE` and `EVAL_SHARE` in the API's Vercel project keep visitors to about 5 requests a day. The owner can remove those four settings now, which gives visitors about 20.
+4. **Search by meaning.** Cloudflare turns passages and questions into vectors. Without its key, search uses words only.
+   - Make a free account at [dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up). Don't add a payment card or a paid plan. On the free plan, a used-up day gives an error, never a charge.
+   - Open **Workers AI**, choose **Use REST API**, then **Create a Workers AI API Token**, then **Create API Token**. Copy the token straight away, because it may not be shown again. The **Account ID** is on the same page.
+   - Type both into `.env` as `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and set `CLOUDFLARE_ON_FREE_PLAN=true`. Set the same three in the API's Vercel project before visitors can search by meaning. Never paste them into a chat.
+   - Run `uv run filings doctor`, then `uv run filings embed` with `INGEST_SHARE=0.9`, `LIVE_SHARE=0.1`, `MCP_SHARE=0` and `EVAL_SHARE=0`. That is up to 540 requests of 32 passages, so all 15,190 should fit in one day. It carries on where it stopped.
+   - If the account ever moves to a paid plan, set `CLOUDFLARE_ON_FREE_PLAN=false` first. The code then stops calling it.
+   - `LIVE_SHARE`, `MCP_SHARE`, `INGEST_SHARE` and `EVAL_SHARE` in the API's Vercel project keep visitors to about 5 answers a day. The owner can remove them, which gives visitors about 20.
 5. **Choose models,** once Phase 2 of the improvements is finished, because it changes the prompts and checks: `uv run filings eval run --model openrouter:<id>` for each candidate, then `eval score`. `filings prepare` does the runs, saved as `evals/runs/qualify-*.jsonl`: 20 development questions of mixed types, the same ones for every model. Read the answers yourself, and drop any model that gives a figure for the wrong period. Put the order in `ANSWER_MODELS`.
 6. **Check the 60 release questions.** Done by the owner on 2026-12-23. If a question changes later, run `uv run filings eval review --questions evals/heldout-v2.jsonl`, open http://localhost:8765, enter your name and go through them. Choices are saved as you go. Questions marked as wrong need fixing and a second check. Only the owner does this.
 7. **Deploy.** Done on 2026-12-23. The daily and weekly GitHub jobs are switched off until their secrets are set. The daily one runs `filings purge`, which keeps the site's promise to delete questions after 30 days, so it must run by 2027-01-22. Then connect Claude to `/mcp` and try search, draft and check.
@@ -27,7 +32,7 @@ Two Vercel projects build from this repository on every push to `main`: `goldirh
 
 | Project | Root folder | Settings |
 | --- | --- | --- |
-| API and MCP | the repository root | `DATABASE_URL` (the website's role), `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `GROQ_HAS_NO_BILLING`, `SESSION_SECRET`, `PROXY_TOKEN`, `SITE_ORIGIN`, `API_HOSTS` (its own host name) |
+| API and MCP | the repository root | `DATABASE_URL` (the website's role), `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `GROQ_HAS_NO_BILLING`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ON_FREE_PLAN`, `SESSION_SECRET`, `PROXY_TOKEN`, `SITE_ORIGIN`, `API_HOSTS` (its own host name) |
 | Website | `web` | `API_ORIGIN`, `PROXY_TOKEN`, `MCP_URL` |
 
 If `/mcp` answers 421, its host name is missing from `API_HOSTS`.
@@ -45,7 +50,7 @@ The website uses `website`, which can't change filings. The daily job uses `load
 
 ### GitHub secrets
 
-`INGEST_DATABASE_URL`, `DATABASE_URL`, `OPENROUTER_API_KEY` and `SEC_CONTACT`. If you buy $10 of OpenRouter credit, set the variable `FREE_REQUESTS_PER_DAY` to 1000 here and in Vercel. Nothing else changes.
+`INGEST_DATABASE_URL`, `DATABASE_URL`, `OPENROUTER_API_KEY`, `SEC_CONTACT`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Also set the variable `CLOUDFLARE_ON_FREE_PLAN` to `true`. If you buy $10 of OpenRouter credit, set the variable `FREE_REQUESTS_PER_DAY` to 1000 here and in Vercel. Nothing else changes.
 
 ## When something goes wrong
 
