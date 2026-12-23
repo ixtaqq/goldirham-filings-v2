@@ -27,7 +27,7 @@ from filings.embed import QueryEmbedder
 from filings.errors import FilingsError, QuotaSpent, Unavailable
 from filings.facts import Fact, FactView, Length
 from filings.parts import Asked, PartFact, find_part, load_parts
-from filings.resolve import GROWTH, Filing, Scope, is_plain_figure, resolve
+from filings.resolve import GROWTH, Filing, Scope, is_plain_figure, plain_figure, resolve
 from filings.search import Mode, Passage, get_passage, load_filings, search
 from filings.verify import (
     REFERENCE,
@@ -240,6 +240,8 @@ def answer_events(
         asked = None  # "What does it say about AWS?" asks for words, not a figure
     elif asked and asked.concept != scope.concept:
         scope = resolve(question, filings, asked.concept)
+    if asked is None and (everyday := plain_figure(question, filings)):
+        scope = everyday
     if scope.status != "ok":
         yield AnswerResult(
             status="needs_company" if scope.status == "needs_company" else "declined",
@@ -252,8 +254,10 @@ def answer_events(
         yield AnswerResult(status="declined", question=question,
                            message=f"No {names} filings are indexed yet.")  # fmt: skip
         return
-    plain = is_plain_figure(asked.rest if asked else question, scope)
-    plain = plain and not (asked and asked.whole_too)
+    if asked:
+        plain = is_plain_figure(asked.rest, scope) and not asked.whole_too
+    else:
+        plain = everyday is not None
     if plain and (direct := _direct_figure(conn, question, scope, asked, parts)):
         yield direct
         return
@@ -530,8 +534,8 @@ def _figures(held: Sequence[Fact], name: str, filing: Filing, length: Length | N
     found = fin.pick(held, name, filing.period_end, length or usual)
     if not found and length is None:
         found = [f for f in fin.pick(held, name, filing.period_end, None) if f.length != "other"]
-    if not found and length == "quarter" and filing.form == "10-Q":
-        found = [f for f in [fin.single_quarter(held, name, filing.period_end)] if f]
+    if not found and (length != "quarter" or filing.form == "10-Q"):
+        found = [f for f in [fin.work_out(held, name, filing.period_end, length)] if f]
     return found
 
 
@@ -540,8 +544,7 @@ def _held(
 ) -> list[list[list[Fact]]]:
     """The figures a question can mean: the whole company's, or those of each part it names."""
     if asked is None:
-        concepts = fin.CONCEPTS.get(name.lower(), (name,))
-        return [[fin.load_facts(conn, BY_TICKER[filing.ticker].cik, concepts)]]
+        return [[fin.load_facts(conn, BY_TICKER[filing.ticker].cik, fin.tags(name))]]
     return asked.among([p for p in parts if p.fact.accession == filing.accession])
 
 
@@ -732,7 +735,7 @@ def _state(name: str, fact: Fact, before: Fact | None) -> list[ClaimView]:
                       computed=True),
             ClaimView(text=f"It covers only what the filings tag as \"{fact.label}\".",
                       facts=totals),
-        ]  # fmt: skip
+        ][: 1 if fact.length == "instant" else 2]  # fmt: skip
     if before and (change := fin.change(before, fact)):
         earlier = fin.view(before)
         percent = f", or {change.percent}" if change.percent else ""

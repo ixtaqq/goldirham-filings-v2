@@ -211,10 +211,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         kind = self.headers.get("Content-Type", "")
         size = int(self.headers.get("Content-Length") or 0)
+        # Read it even when refusing. Windows drops the connection if any of it is left.
+        body = self.rfile.read(min(size, 9000))
         if not self._local() or self.path != "/mark" or kind != "application/json" or size > 9000:
             return self._send(403, b'{"error": "Refused."}')
         try:
-            sent = json.loads(self.rfile.read(size))
+            sent = json.loads(body)
             with self.lock:
                 row = mark(self.file, *(str(sent.get(k, "")) for k in
                                         ("id", "verdict", "name", "note")))  # fmt: skip

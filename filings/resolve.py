@@ -11,7 +11,7 @@ from datetime import date, datetime
 from typing import Literal
 
 from filings.companies import BY_TICKER, COMPANIES, GROUPS
-from filings.facts import CONCEPT_WORDS, Length, name_concept
+from filings.facts import CONCEPT_WORDS, PLAIN_WORDS, Length, name_concept
 from filings.parse import SAME_TOPIC
 
 Kind = Literal["figure", "text", "comparison", "cross-company"]
@@ -31,6 +31,8 @@ QUARTER = re.compile(
 )
 QUARTER_NO_YEAR = re.compile(r"\b(?:(first|second|third|fourth)[- ]quarter|q([1-4]))\b", re.I)
 ENDED = re.compile(rf"\b(?:quarter|period|year|months)\s+end(?:ed|ing)\s+(?:on\s+)?({DATE})", re.I)
+# "As of July 26, 2026" picks a filing only when that day ends its period.
+AS_OF = re.compile(rf"\b(?:as\s+of|at)\s+({DATE})", re.I)
 MONTH_QUARTER = re.compile(
     rf"\b(?:quarter\s+end(?:ed|ing)\s+(?:in\s+)?({MONTHS})\s+(\d{{4}})"
     rf"|({MONTHS})\s+(\d{{4}})\s+quarter)\b",
@@ -259,6 +261,11 @@ def resolve(question: str, filings: Sequence[Filing], concept: str | None = None
     since_quarter = None if since else SINCE_LAST_QUARTER.search(question)
     refs = find_periods(SINCE_LAST_QUARTER.sub(" ", SINCE_LAST_YEAR.sub(" ", question)))
 
+    for match in AS_OF.finditer(question):
+        day = _parse_date(match[1])
+        if day and any(f.period_end == day for f in mine):
+            refs.append(_Ref(ended=day))
+
     fourth = next((r for r in refs if r.quarter == 4), None)
     if fourth is None and (loose := QUARTER_NO_YEAR.search(question)) and not refs:
         number = ORDINALS.get((loose[1] or "").lower()) or int(loose[2])
@@ -367,16 +374,20 @@ FILLER = re.compile(
     r"it|they|in|of|for|on|at|to|and|by|per|from|according|reported?|reports|total|company|"
     r"company's|earn(?:ed)?|make|made|generate[ds]?|spen[dt]|post(?:ed)?|record(?:ed)?|tell|me|"
     r"show|give|please|filings?|figures?|full|year|years|quarter|quarterly|annual|fiscal|"
-    r"latest|most|recent|last|newest|ended|ending|nine|six|three|months?|s|be|so)\b",
+    r"latest|most|recent|last|newest|ended|ending|nine|six|three|months?|s|be|so|"
+    r"that|this|as|during|hold|held|consolidated|said|say|state[sd]?|exactly)\b",
     re.I,
 )
 
 
 GROWTH = re.compile(
     r"\b(?:gr[eo]w|grown|growth|increased?|decreased?|declined?|rise|rose|fall|fell|chang(?:e|ed))\b"
-    r"|\byear[- ]over[- ]year\b|\bfrom (?:a|the) year (?:ago|earlier|before)\b",
+    r"|\byear[- ]over[- ]year\b|\bfrom (?:a|the) year (?:ago|earlier|before)\b"
+    r"|\b(?:go(?:es|ne)?|went) (?:up|down)\b"
+    r"|\bcompared? (?:with|to) (?:a|the) year (?:ago|earlier|before)\b",
     re.I,
 )
+SHARE_OF_CHANGE = re.compile(r"\b(?:percent(?:age)?|fast)\b|%", re.I)
 
 
 def is_plain_figure(question: str, scope: Scope) -> bool:
@@ -384,20 +395,36 @@ def is_plain_figure(question: str, scope: Scope) -> bool:
     number answers it without a model. 'Data Center revenue' leaves words over, so it isn't."""
     if scope.kind != "figure" or scope.status != "ok" or not scope.concept:
         return False
-    return len(scope.filings) == 1 and not unexplained(question, scope.concept)
+    if len(scope.filings) != 1:
+        return False
+    end = scope.filings[0].period_end
+    dated = AS_OF.sub(lambda m: " " if _parse_date(m[1]) == end else m[0], question)
+    return not unexplained(dated, scope.concept)
+
+
+def plain_figure(question: str, filings: Sequence[Filing]) -> Scope | None:
+    """What a plain question is about, trying the names filings use before everyday words."""
+    for words in (CONCEPT_WORDS, PLAIN_WORDS):
+        if name := name_concept(question, words):
+            scope = resolve(question, filings, name)
+            if is_plain_figure(question, scope):
+                return scope
+    return None
 
 
 def unexplained(text: str, name: str) -> str:
     """What is left once the figure's name, companies, periods and small words are taken out."""
     rest = GROWTH.sub(" ", text)
+    if rest != text:
+        rest = SHARE_OF_CHANGE.sub(" ", rest)  # a change is always given as a percentage too
     for company in COMPANIES:
         # A part's name stays in, so it counts as a word the company's total doesn't explain.
         for alias in (*company.aliases, company.ticker):
             rest = re.sub(rf"(?<!\w){re.escape(alias)}(?!\w)", " ", rest)
-    patterns = [ENDED, MONTH_QUARTER, QUARTER, QUARTER_NO_YEAR, FISCAL_YEAR, FORM]
-    concept = next(p for p, n in CONCEPT_WORDS if n == name)
-    patterns.append(re.compile(rf"\b(?:{concept})(?!\w)", re.I))
-    for pattern in patterns:
+    named = "|".join(p for p, n in (*PLAIN_WORDS, *CONCEPT_WORDS) if n == name)
+    # The name goes first, while its commas and "and" are still there.
+    rest = re.sub(rf"\b(?:{named})(?!\w)", " ", rest, flags=re.I)
+    for pattern in (ENDED, MONTH_QUARTER, QUARTER, QUARTER_NO_YEAR, FISCAL_YEAR, FORM):
         rest = pattern.sub(" ", rest)
     rest = FILLER.sub(" ", rest)
     return " ".join(re.findall(r"\w+", rest))
