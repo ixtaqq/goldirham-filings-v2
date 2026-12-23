@@ -36,6 +36,12 @@ from filings.search import load_filings
 EXAMPLES = Path("evals/examples.json")
 SAMPLE = Path("evals/fixtures")
 QUALIFY_QUESTIONS = 20
+# The filings answer each of these, so anything but an answer means something broke.
+LIVE_QUESTIONS = (
+    "What does NVIDIA say about supply constraints in its latest 10-Q?",
+    "What changed in Microsoft's risk factors since last year?",
+    "What does AMD say about export controls in its latest 10-Q?",
+)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -50,6 +56,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ask = commands.add_parser("ask", help="answer one question")
     ask.add_argument("question")
     ask.add_argument("--model", help="use only this model, as provider:id")
+    commands.add_parser("live", help="ask three questions, and fail unless a model answers all")
     commands.add_parser("coverage", help="list what is indexed")
     commands.add_parser("models", help="check that configured models are still free")
     commands.add_parser("sample", help="load 11 saved filings, with no network or keys")
@@ -98,8 +105,9 @@ def _run(args: argparse.Namespace, config: Settings) -> int:
             models = [args.model] if args.model else None
             result = answer(conn, Gateway(conn, config), args.question, models=models)
             show(result)
-            # The weekly job relies on this: no model answered.
             return 2 if result.status in ("changes", "quota", "unavailable") else 0
+        elif args.command == "live":
+            return _live(conn, Gateway(conn, config))
         elif args.command == "coverage":
             found = coverage(conn, config.embedding_model)
             for company in found.companies:
@@ -115,6 +123,21 @@ def _run(args: argparse.Namespace, config: Settings) -> int:
         elif args.command == "eval":
             return _eval(conn, config, args)
     return 0
+
+
+def _live(conn: Conn, gateway: Gateway) -> int:
+    """The weekly check. It never accepts a saved answer, which would hide a broken model."""
+    broken = []
+    for question in LIVE_QUESTIONS:
+        print(f"\n## {question}")
+        result = answer(conn, gateway, question, use_cache=False)
+        show(result)
+        if result.status not in ("answered", "partial"):
+            broken.append(f"{question} No answer: {result.status}. {result.message}".strip())
+        elif not any(claim.quotes for claim in result.claims):
+            broken.append(f"{question} The answer is empty, or has no quotes.")
+    print("\n" + ("\n".join(["Failed:", *broken]) if broken else "All three were answered."))
+    return 1 if broken else 0
 
 
 def _sample(conn: Conn) -> None:

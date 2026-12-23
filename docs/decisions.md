@@ -2,6 +2,20 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: The weekly check can no longer pass on a saved answer
+
+The weekly job asked three questions with `filings ask`. That command reuses a saved answer when no filing has changed, so the job could pass with every model down. It also passed when an answer was refused or empty.
+
+`filings live` asks the same three questions, never uses a saved answer, and fails unless each gets an answer with a quote. It asks all three before failing, so one run shows everything that is broken. GitHub emails the owner about a failed run.
+
+A refusal can also be a weak free model on a bad day, so one failed run is a reason to look, not proof of a fault.
+
+## 2026-12-24: The visitor limit stays approximate for now
+
+Each server counts requests on its own, so a burst spread over several servers can go past 60 a minute. An exact limit needs a shared count, which means a database write for every page request.
+
+It can wait. The limits that protect the free AI allowance are already counted in the database, and nothing on the site can cost money. Vercel's free plan keeps logs for one hour, and the hour checked on 2026-12-24 held 2 log lines. That is too little to judge by, so each refused visitor now leaves a line in the log, without the address. Make the limit exact when those lines show real bursts.
+
 ## 2026-12-24: Exact filters for the search tool Claude uses
 
 `search_filings` guessed the company and period from the query alone. Claude can now also set `ticker`, `form`, `period_from`, `period_to` and `section`.

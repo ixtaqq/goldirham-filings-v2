@@ -69,6 +69,7 @@ class Limits:
             headers = {k.decode().lower(): v.decode("latin-1") for k, v in scope["headers"]}
             client = (scope.get("client") or ("unknown",))[0]
             if not self.throttle.allow(address(headers, client)):
+                log.warning("Refused a visitor over the request limit")  # never the address
                 refused = JSONResponse(
                     {"error": "Too many requests. Wait a minute and try again."}, 429,
                     {"Retry-After": "60"},
