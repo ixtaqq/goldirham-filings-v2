@@ -43,6 +43,10 @@ function claim(passage: Passage, text: string, words: string) {
 const isProse = (passage: Passage) => !passage.text.slice(0, 200).includes(" | ");
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** The page's one title. While a page loads, the finished copy waits hidden behind the
+ * placeholder, so count only what a person can perceive. Two visible titles still fail. */
+const title = (page: Page) => page.getByRole("heading", { level: 1 });
+
 async function check(page: Page) {
   await expect(page.locator(".waiting")).toHaveCount(0);
   const { violations } = await new AxeBuilder({ page })
@@ -74,7 +78,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     test(`${path} in ${colorScheme} passes automated accessibility checks and fits the screen`, async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "reduce", colorScheme });
       await page.goto(path);
-      await expect(page.locator("h1")).toBeVisible();
+      await expect(title(page)).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
       await check(page);
     });
@@ -111,7 +115,7 @@ test("every page fits a screen 320 pixels wide", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   for (const path of PATHS) {
     await page.goto(path);
-    await expect(page.locator("h1")).toBeVisible();
+    await expect(title(page)).toBeVisible();
     await expect(page.locator(".waiting")).toHaveCount(0);
     await fits(page);
   }
