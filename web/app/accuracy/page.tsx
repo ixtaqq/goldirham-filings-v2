@@ -20,6 +20,7 @@ export default async function AccuracyPage() {
 
 function Scores({ data }: { data: Accuracy }) {
   const measured = data.rows.filter((row) => row.result !== null).length;
+  const wordings = [...new Set(data.retrieval.map((row) => row.wording))];
   return (
     <div className="wrap desk">
       <section className="stack">
@@ -55,25 +56,32 @@ function Scores({ data }: { data: Accuracy }) {
       <section className="stack">
         <h2>Finding the right passage</h2>
         <p>
-          Measured on 96 filings with questions used during development, so expect lower numbers on new
-          ones.
+          Measured on 96 filings. The same questions are asked twice, in two wordings. They were used
+          during development, so expect lower numbers on new ones.
         </p>
-        <div className="finds">
-          {data.retrieval.map((row) => (
-            <div key={row.search}>
-              <h3>{row.search}</h3>
-              <dl>
-                <Score
-                  name="Found in the top 10"
-                  value={`${(row.recall_at_10 * 100).toFixed(0)}%`}
-                  share={row.recall_at_10}
-                />
-                <Score name="Mean reciprocal rank" value={row.mrr.toFixed(2)} share={row.mrr} />
-              </dl>
-              <p className="small">{row.questions} questions</p>
+        {wordings.map((wording) => (
+          <div key={wording} className="wording">
+            <h3>{wording}</h3>
+            <div className="finds">
+              {data.retrieval
+                .filter((row) => row.wording === wording)
+                .map((row) => (
+                  <div key={row.search}>
+                    <h4>{row.search}</h4>
+                    <dl>
+                      <Score
+                        name="Found in the top 10"
+                        value={`${(row.recall_at_10 * 100).toFixed(0)}%`}
+                        share={row.recall_at_10}
+                      />
+                      <Score name="Mean reciprocal rank" value={row.mrr.toFixed(2)} share={row.mrr} />
+                    </dl>
+                    <p className="small">{row.questions} questions</p>
+                  </div>
+                ))}
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
         <p className="small">
           A mean reciprocal rank of 1.00 would mean the right passage always came first.
         </p>

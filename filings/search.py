@@ -12,11 +12,11 @@ from filings.chunk import table_headings
 from filings.companies import BY_TICKER, COMPANIES
 from filings.db import Conn
 from filings.errors import NotFound
-from filings.resolve import Filing, Scope, sections_for, topic_text
+from filings.resolve import Filing, Scope, sections_for, topic_text, without_filing
 
 RRF = 60
-# A place in the ranking by meaning counts a quarter of the same place in the ranking by words.
-MEANING = 0.25
+# A place in the ranking by meaning counts half as much as the same place in the ranking by words.
+MEANING = 0.5
 CANDIDATES = 50
 # When the question names no filing, each newer filing of the same company costs 10%.
 RECENCY = 0.9
@@ -140,7 +140,7 @@ def search(
     """Passages for the question inside its scope. Falls back to words alone when there is
     no vector for the query, and says which kind of search it was."""
     text = topic_text(query) if scope.kind == "comparison" else query
-    vector = query_vector(text) if query_vector else None
+    vector = query_vector(without_filing(query)) if query_vector else None
     if scope.narrowed and len(scope.filings) > 1:
         groups = [[f.accession] for f in scope.filings]
     elif len(scope.tickers) > 1:

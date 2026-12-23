@@ -243,8 +243,9 @@ def test_a_question_carries_the_instruction_its_model_was_trained_with(
         gateway = make_gateway(cloudflare_account_id="0a" * 16, cloudflare_api_token="k",
                                cloudflare_on_free_plan=True, embedding_model=model)  # fmt: skip
         conn.execute(
-            "INSERT INTO embeddings SELECT id, %s, '[1,2]'::halfvec FROM chunks LIMIT 1", (model,)
-        )
+            "INSERT INTO embeddings SELECT id, %s, '[1,2]'::halfvec FROM chunks LIMIT 1"
+            " ON CONFLICT DO NOTHING", (model,),
+        )  # fmt: skip
         reply = {"data": [{"index": 0, "embedding": [0.1, 0.2]}]}
         provider.replies = [httpx.Response(200, json=reply)]
         try:
@@ -254,7 +255,8 @@ def test_a_question_carries_the_instruction_its_model_was_trained_with(
             assert sent.endswith("Who leads Intel?")
         finally:
             conn.rollback()
-            conn.execute("DELETE FROM embeddings WHERE model = %s", (model,))
+            # Not the saved vectors, which the search check needs.
+            conn.execute("DELETE FROM embeddings WHERE vector_dims(vector) = 2")
             conn.commit()
 
 

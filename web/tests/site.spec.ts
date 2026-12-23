@@ -219,6 +219,16 @@ test("a chosen theme is kept on the next page", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 
+test("the accuracy page gives the score for everyday wording first", async ({ page }) => {
+  await page.goto("/accuracy");
+  const groups = page.locator(".wording");
+  await expect(groups).toHaveCount(2);
+  await expect(groups.first()).toContainText("Asked in everyday words");
+  await expect(groups.first().locator("dd").first()).toHaveText("64%");
+  await expect(groups.last()).toContainText("Asked in the filing's own words");
+  await expect(groups.last().locator("dd").first()).toHaveText("94%");
+});
+
 test("a quote opens in place, with its surroundings and the same words marked", async ({ page }) => {
   const passage = (await search(page, "NVIDIA Data Center revenue latest 10-Q")).find(isProse)!;
   const text = passage.text.slice(0, 80);

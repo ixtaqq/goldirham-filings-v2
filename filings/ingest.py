@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from filings import facts as fin
-from filings.chunk import Chunk, chunk_section
+from filings.chunk import chunk_section
 from filings.companies import BY_CIK, COMPANIES, Company
 from filings.db import Conn
 from filings.edgar import Edgar, FilingRef, wanted
@@ -51,14 +51,13 @@ def store_filing(
     focus: Focus,
     sections: Sequence[Section],
     *,
-    chunks: Sequence[Sequence[Chunk]] | None = None,
     source_url: str = "",
     version: str = PARSER_VERSION,
 ) -> int:
     """Replace one filing in a single transaction, so readers never see half of one."""
     if not sections:
         raise FilingsError(f"{filing.accession} has no readable text.")
-    split = chunks or [chunk_section(s.text) for s in sections]
+    split = [chunk_section(s.text) for s in sections]
     total = 0
     with conn.transaction(), conn.cursor() as cursor:
         cursor.execute("DELETE FROM filings WHERE accession = %s", (filing.accession,))
@@ -145,11 +144,9 @@ def check_ciks(edgar: Edgar) -> list[str]:
     ]
 
 
-def import_corpus(conn: Conn, path: Path, *, own_chunks: bool = True) -> list[int]:
-    """Load saved filing text, for tests and local work without network access.
-
-    With own_chunks=False the saved chunk boundaries are kept and the new chunk ids are
-    returned in file order, which is the order of the saved vectors."""
+def import_corpus(conn: Conn, path: Path) -> list[int]:
+    """Load saved filing text, for tests and local work without network access. Returns
+    the new passage ids in file order, which is the order of the saved vectors."""
     ids: list[int] = []
     store_companies(conn)
     with gzip.open(path, "rt", encoding="utf-8") as lines:
@@ -163,13 +160,9 @@ def import_corpus(conn: Conn, path: Path, *, own_chunks: bool = True) -> list[in
                 filed_at=date.fromisoformat(row["filed_at"]), document="",
             )  # fmt: skip
             sections = [Section(s["item"], s["title"], s["text"]) for s in row["sections"]]
-            saved = [
-                [Chunk(a, b, s["text"][a:b]) for _, a, b, *_ in s["chunks"]]
-                for s in row["sections"]
-            ]
             store_filing(
                 conn, filing, Focus(row["fiscal_year"], row["fiscal_period"]), sections,
-                chunks=None if own_chunks else saved, source_url=row["source_url"],
+                source_url=row["source_url"],
                 version=row["parser_version"],
             )  # fmt: skip
             found = conn.execute(

@@ -396,6 +396,26 @@ def is_plain_figure(question: str, scope: Scope) -> bool:
     return not re.sub(r"[^\w]+", "", rest)
 
 
+# Words left hanging once a filing's name is taken out, as in "in its 10-Q for the quarter ...".
+LEFT_HANGING = re.compile(
+    r"(?:\b(?:in|per|for|from|of|and|between|on|by|based|according to|its|their|the)\b\s*)+"
+    r"(?=\s*(?:[,?.;)]|$))",
+    re.I,
+)
+
+
+def without_filing(question: str) -> str:
+    """The question without the words that only pick a filing, which the scope has already used.
+    In a vector they blur what the question is about."""
+    rest = question
+    for pattern in (ENDED, MONTH_QUARTER, QUARTER, LATEST, FISCAL_YEAR, FORM):
+        rest = pattern.sub(" ", rest)
+    rest = re.sub(r"\(\s*\)", " ", LEFT_HANGING.sub("", rest))
+    rest = re.sub(r"\s+([,?.;)])", r"\1", " ".join(rest.split()))
+    rest = re.sub(r",(?=[,?.;])", "", rest)
+    return rest if len(re.findall(r"[a-z]{4,}", rest, re.I)) >= 2 else question
+
+
 def topic_text(question: str) -> str:
     """What the question is about, without the words that only name companies and filings.
     Those words pull each side of a comparison toward passages that mention the period."""

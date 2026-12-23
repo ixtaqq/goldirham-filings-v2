@@ -6,7 +6,7 @@ from datetime import date
 import pytest
 
 from filings import facts as fin
-from filings.resolve import is_plain_figure, resolve
+from filings.resolve import is_plain_figure, resolve, without_filing
 from filings.search import load_filings
 
 
@@ -111,3 +111,17 @@ def test_since_last_quarter_compares_the_newest_two(two_quarters, question):
 ])  # fmt: skip
 def test_last_quarter_alone_means_the_newest_one(two_quarters, question):
     assert [str(f.period_end) for f in resolve(question, two_quarters).filings] == ["2026-07-26"]
+
+
+@pytest.mark.parametrize(("question", "left"), [
+    ("How long do customers take to pay KLA, in its 10-Q for the quarter ended March 31, 2026?",
+     "How long do customers take to pay KLA?"),
+    ("How fast is Azure growing, according to Microsoft's fiscal 2026 10-K?",
+     "How fast is Azure growing, according to Microsoft's?"),
+    ("What deals do AMD (10-K for the year ended December 27, 2025) and Microsoft (10-K for the"
+     " year ended June 30, 2026) have?", "What deals do AMD and Microsoft have?"),
+    ("How many people work at Alphabet?", "How many people work at Alphabet?"),
+    ("Intel 10-K for fiscal 2025", "Intel 10-K for fiscal 2025"),
+])  # fmt: skip
+def test_the_words_that_only_pick_a_filing_are_left_out(question, left):
+    assert without_filing(question) == left

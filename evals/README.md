@@ -3,15 +3,17 @@
 | File | What it is |
 | --- | --- |
 | `dev-v2.jsonl` | 68 practice questions. Use these for tuning and for comparing models |
-| `dev-v1.jsonl` | The same questions as v1 worded them. 18 say "latest" and no longer point to their source. Kept for the CI check, which has saved vectors for this wording |
+| `dev-everyday.jsonl` | 59 of the same questions in everyday words, with the same accepted quotes. Written by the AI that builds this project, not by visitors |
+| `dev-v1.jsonl` | The same questions as v1 worded them. 18 say "latest" and no longer point to their source. Kept so that older scores can be repeated |
 | `seen-v1-heldout.jsonl` | v1's 25 test questions. Already seen, so only for reference |
 | `heldout-v2.jsonl` | The 60 release questions. Run once, at release, and never tuned on |
 | `review.html` | The page where the owner checks them |
 | `split-v1.json` | How v1 split its questions |
-| `baseline.json` | Search scores that CI must not fall more than 2 points below |
+| `baseline.json` | Search scores that CI must not fall more than 2 points below, for both wordings |
+| `make_vectors.py` | Makes the vectors that the CI check uses, with the model visitors use |
 | `published.json` | What the Accuracy page shows |
 | `examples.json` | Questions behind the saved answers on the first page |
-| `fixtures/` | Text of 11 real filings, their figures from SEC, and v1's stored vectors |
+| `fixtures/` | Text of 11 real filings, their figures from SEC, and saved vectors for their passages and 78 practice questions |
 
 A `figure` question lists `gold_facts`: the company, value, last day of the period, and length (`quarter`, `year` and so on). `filings eval score` names every answer that doesn't rest on all of them, and says how many it checked in `figures_checked`. The 93 questions from the first version have no figure key, so they can't measure wrong figures. The 16 figure questions in the release set do.
 
