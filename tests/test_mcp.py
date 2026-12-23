@@ -50,6 +50,60 @@ def test_search_draft_check_reply(conn):
     assert conn.execute("SELECT count(*) FROM ai_calls").fetchone()[0] == 0
 
 
+def passages(**arguments):
+    found = call("search_filings", **arguments)
+    assert not found.is_error, found.content
+    return found.structured_content["passages"]
+
+
+def test_filters_are_exact():
+    found = passages(query="supply constraints", ticker="nvda", form="10-K", limit=15)
+    assert {(p["ticker"], p["form"]) for p in found} == {("NVDA", "10-K")}
+    found = passages(query="supply constraints", ticker="NVDA", period_from="2026-07-01", limit=15)
+    assert {p["period_end"] for p in found} == {"2026-07-26"}
+    found = passages(query="supply constraints", ticker="NVDA", period_to="2026-07-01", limit=15)
+    assert all(p["period_end"] <= "2026-07-01" for p in found)
+    for section in ("risk factors", "1A", "II-1A"):
+        found = passages(query="supply constraints", ticker="NVDA", section=section, limit=15)
+        assert {p["section"] for p in found} == {"1A", "II-1A"}
+
+
+def test_the_ticker_wins_over_a_company_the_query_only_mentions():
+    found = passages(query="What does it say about competing with NVIDIA?", ticker="AMD")
+    assert {p["ticker"] for p in found} == {"AMD"}
+
+
+def test_a_section_with_nothing_in_it_is_not_swapped_for_another():
+    assert passages(query="Mellanox zebra", ticker="NVDA", section="Mine safety disclosures") == []
+
+
+def test_dates_search_every_filing_in_the_range():
+    """A question for a figure means the newest filing, unless dates say otherwise."""
+    asked = {"query": "revenue", "ticker": "NVDA", "limit": 15}
+    assert len({p["period_end"] for p in passages(**asked)}) == 1
+    asked = {"query": "NVIDIA revenue", "limit": 15}
+    assert len({p["period_end"] for p in passages(**asked)}) == 1
+    found = passages(**asked, period_from="2020-01-01")
+    assert {p["period_end"] for p in found} == {"2026-01-25", "2026-07-26"}
+
+
+@pytest.mark.parametrize(("arguments", "says"), [
+    ({"ticker": "TSLA"}, "TSLA isn't covered. Covered tickers: NVDA, "),
+    ({"ticker": "NVDA", "period_to": "2020-12-31"},
+     "The index has no NVIDIA filing for a period that ended on or before 2020-12-31. Covered: 2,"
+     " for periods that ended from 2026-01-25 to 2026-07-26."),
+    ({"ticker": "NVDA", "form": "10-Q", "period_from": "2026-08-01", "period_to": "2026-09-01"},
+     "no NVIDIA 10-Q for a period that ended on or after 2026-08-01 and on or before 2026-09-01."),
+    ({"ticker": "NVDA", "period_from": "2026-08-01", "period_to": "2026-01-01"}, "is after"),
+    ({"ticker": "NVDA", "section": "poetry"}, "No section is called 'poetry'. Use risk factors, "),
+    ({"query": "supply constraints"}, "Which company do you mean?"),
+])  # fmt: skip
+def test_a_filter_that_fits_nothing_says_what_is_covered(arguments, says):
+    result = call("search_filings", **{"query": "supply constraints", **arguments})
+    assert result.is_error
+    assert says in result.content[0].text
+
+
 def test_figures_can_be_cited_and_a_wrong_length_is_caught():
     found = call("get_financial_fact", ticker="AMAT", name="revenue", period_end="2026-07-26")
     lengths = {f["length"]: f["display"] for f in found.structured_content["facts"]}
