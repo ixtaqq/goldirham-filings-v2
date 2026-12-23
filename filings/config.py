@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     groq_has_no_billing: bool = False
 
     # Tried in order. Each entry is provider:model. A model earns its place in a
-    # qualification run (`filings eval qualify`), recorded in docs/decisions.md.
+    # qualification run (`filings eval run`), recorded in docs/decisions.md.
     answer_models: Annotated[list[str], NoDecode] = [
         "openrouter:nvidia/nemotron-3.5-super-vl:free",
         "openrouter:particle-ai/particle-1:free",
@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     groq_requests_per_day: int = 100
 
     live_answers_per_visitor: int = 3
+    # All model calls for one question. The server stops a request at 120 seconds.
+    live_seconds: float = 80
     api_requests_per_minute: int = 60
 
     sec_contact: str = ""

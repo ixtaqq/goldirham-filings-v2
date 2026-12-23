@@ -18,6 +18,7 @@ class ModelInfo:
     is_free: bool
     structured: bool
     expires_on: date | None
+    always_thinks: bool = False
 
 
 def _is_free(pricing: dict[str, Any]) -> bool:
@@ -46,6 +47,7 @@ def parse_catalogue(rows: list[dict[str, Any]]) -> dict[str, ModelInfo]:
             is_free=_is_free(row.get("pricing") or {}),
             structured="structured_outputs" in (row.get("supported_parameters") or []),
             expires_on=date.fromisoformat(expires[:10]) if expires else None,
+            always_thinks=bool((row.get("reasoning") or {}).get("mandatory")),
         )
     return found
 
@@ -77,7 +79,7 @@ class Catalogue:
 
     def _read(self, model: str) -> ModelInfo | None:
         row = self.conn.execute(
-            "SELECT model, is_free, structured, expires_on FROM model_catalogue"
+            "SELECT model, is_free, structured, expires_on, always_thinks FROM model_catalogue"
             " WHERE model = %s AND checked_at > %s",
             (model, datetime.now(UTC) - STALE_AFTER),
         ).fetchone()
@@ -89,13 +91,14 @@ class Catalogue:
             info = live.get(model) or ModelInfo(model, False, False, None)
             self.conn.execute(
                 """
-                INSERT INTO model_catalogue (model, is_free, structured, expires_on)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO model_catalogue
+                    (model, is_free, structured, expires_on, always_thinks)
+                VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT (model) DO UPDATE SET is_free = excluded.is_free,
                     structured = excluded.structured, expires_on = excluded.expires_on,
-                    checked_at = now()
+                    always_thinks = excluded.always_thinks, checked_at = now()
                 """,
-                (model, info.is_free, info.structured, info.expires_on),
+                (model, info.is_free, info.structured, info.expires_on, info.always_thinks),
             )
         self.conn.commit()
         return {m: live[m] for m in self.models if m in live}

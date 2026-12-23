@@ -100,7 +100,7 @@ export function Answer({ result, canConnect }: { result: AnswerResult; canConnec
         {result.scope && `Looked in: ${result.scope}. `}
         {result.search_mode === "keyword" && "Keyword search only, so other wordings may be missed. "}
         {result.model
-          ? `Written by ${result.model.replace(/^\w+:/, "").replace(":free", "")}, with every quote and number checked by code. `
+          ? `Written by ${result.model.replace(/\b(openrouter|groq):/g, "").replaceAll(":free", "")}, with every quote and number checked by code. `
           : result.claims.length > 0 && "Taken straight from reported figures, with no AI model. "}
         Not investment advice.
       </p>

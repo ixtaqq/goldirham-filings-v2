@@ -100,6 +100,7 @@ class Provider:
         self.replies: list[Any] = []
         self.requests: list[tuple[str, dict[str, Any], str]] = []
         self.prices: dict[str, str] = dict.fromkeys(FREE, "0")
+        self.thinkers: set[str] = set()
 
     @property
     def chats(self) -> list[dict[str, Any]]:
@@ -111,7 +112,8 @@ class Provider:
             wanted = "embed" if path.endswith("/embeddings/models") else ""
             rows = [
                 {"id": m, "pricing": {"prompt": p, "completion": p},
-                 "supported_parameters": ["structured_outputs"], "expiration_date": None}
+                 "supported_parameters": ["structured_outputs"], "expiration_date": None,
+                 "reasoning": {"mandatory": m in self.thinkers}}
                 for m, p in self.prices.items() if ("embed" in m) == bool(wanted)
             ]  # fmt: skip
             return httpx.Response(200, json={"data": rows})

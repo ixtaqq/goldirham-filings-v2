@@ -221,6 +221,8 @@ class AnswerScore(BaseModel):
     wrongly_declined: Rate
     citation_precision: Rate
     both_sides: Rate
+    # Answers with a figure key. When this is 0, an empty wrong_figures proves nothing.
+    figures_checked: int
     # Answers that don't rest on every accepted figure. Read each one: the target is none.
     wrong_figures: list[str]
     chat_calls: int
@@ -255,6 +257,7 @@ def score_answers(conn: Conn, rows: Sequence[RunRow], questions: Sequence[Questi
                               of=len(answerable)),
         citation_precision=Rate(hits=matching, of=len(quotes)),
         both_sides=Rate(hits=sum(_both_sides(r.result) for r in comparisons), of=len(comparisons)),
+        figures_checked=sum(r.id in figures for r in answered),
         wrong_figures=[r.id for r in answered if not _rests_on(r.result, figures.get(r.id, []))],
         chat_calls=sum(r.result.chat_calls for r in rows),
     )  # fmt: skip

@@ -35,6 +35,7 @@ def test_a_figure_for_the_wrong_period_or_length_is_reported(conn, make_gateway)
         return ev.score_answers(conn, [row], [question("q", FIGURE, gold_facts=[fact])])
 
     assert wrong().wrong_figures == []
+    assert wrong().figures_checked == 1
     assert wrong(period_end="2026-04-26").wrong_figures == ["q"]
     assert wrong(length="half").wrong_figures == ["q"]
     assert wrong(value="96222000000").wrong_figures == ["q"]

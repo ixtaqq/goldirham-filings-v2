@@ -20,7 +20,9 @@ Status = Literal["ok", "needs_company", "not_filed"]
 ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4}
 COUNTS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
 MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
-DATE = rf"(?:{MONTHS})\s+\d{{1,2}},?\s+\d{{4}}"
+# Table headings shorten months: "Jul 27, 2025".
+SHORT_MONTHS = r"(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?"
+DATE = rf"\b(?:{MONTHS}|{SHORT_MONTHS})\s+\d{{1,2}},?\s+\d{{4}}"
 
 QUARTER = re.compile(
     r"\b(?:(first|second|third|fourth)[- ]quarter|q([1-4])|([1-4])q)\b"
@@ -171,9 +173,12 @@ def _form(text: str | None) -> str | None:
 
 
 def _parse_date(text: str) -> date | None:
-    cleaned = " ".join(text.replace(",", " ").split())
+    """Read "July 26, 2026" or "Jul. 26, 2026"."""
+    found = re.match(r"([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})", text.strip())
+    if not found:
+        return None
     try:
-        return datetime.strptime(cleaned, "%B %d %Y").date()
+        return datetime.strptime(" ".join(found.groups()), "%b %d %Y").date()
     except ValueError:
         return None
 

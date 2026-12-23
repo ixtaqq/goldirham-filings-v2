@@ -80,7 +80,7 @@ class Limits:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    async with mcp.session_manager.run():
+    async with sessions.run():
         yield
 
 
@@ -249,7 +249,7 @@ def ask(body: Ask, conn: Db, key: VisitorKey, request: Request) -> Iterator[Serv
             counted = True
 
     try:
-        gateway = Gateway(conn, config, visitor_key=key)
+        gateway = Gateway(conn, config, visitor_key=key, seconds=config.live_seconds)
         # A connected visitor's questions aren't saved.
         for event in answer_events(
             conn, gateway, body.question, before_model=count, use_cache=key is None
@@ -334,3 +334,5 @@ app.mount("/", mcp.streamable_http_app(
         allowed_hosts=_hosts, allowed_origins=[config.site_origin, "https://claude.ai"],
     ),
 ))  # fmt: skip
+# Kept, because building another MCP app from the same server replaces it.
+sessions = mcp.session_manager

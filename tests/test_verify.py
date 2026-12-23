@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 
 from filings.facts import Fact
 from filings.search import Passage
-from filings.verify import Claim, Evidence, Quote, check, figures, find_quote
+from filings.verify import Claim, Evidence, Quote, check, figures, find_quote, without_absence
 
 Q2 = date(2026, 7, 26)
 TEXT = (
@@ -151,3 +151,68 @@ def test_a_quote_that_is_not_there_is_never_found(quote):
 
 
 STRAIGHT = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
+
+
+def test_a_percent_sign_in_its_own_table_cell_counts():
+    row = "Data Center | $ | 89,023 | $ | 41,096 | 18 | % | 117 | % | (3) | %"
+    assert {(str(f.value), f.unit) for f in figures(row)} >= {("18", "%"), ("117", "%"), ("3", "%")}
+    assert ("89023", "%") not in {(str(f.value), f.unit) for f in figures(row)}
+
+
+def test_a_quote_shortened_with_dots_must_be_exact_in_every_piece():
+    text = "Data Center revenue was $89.0 billion. Supply was tight. Demand rose across products."
+    evidence = Evidence({"P1": passage(text)}, {})
+
+    def says(quote):
+        return run("NVIDIA describes supply and demand.", quote, evidence)
+
+    joined = says("Supply was tight. ... Demand rose across products.")
+    assert joined.ok
+    assert [item.text for item in joined.located] == [
+        "Supply was tight.", "Demand rose across products.",
+    ]  # fmt: skip
+    assert says("Data Center revenue … Demand rose across products").ok
+    assert not says("Supply was tight. ... Demand fell across products.").ok
+    assert not says("Supply was tight. ... rose").ok
+
+
+def test_a_quote_cannot_prove_that_something_is_missing():
+    text = "The filing does not disclose average selling prices."
+    assert not run(text, "Supply is now constrained across our products.",
+                   Evidence({"P1": passage("Supply is now constrained across our products.")}, {})
+                   ).ok  # fmt: skip
+    said = "We do not disclose average selling prices for any product."
+    assert run(text, said, Evidence({"P1": passage(said)}, {})).ok
+
+
+def test_a_short_month_in_a_table_heading_is_the_same_date():
+    held = passage("Data Center | 89,023 | 41,096 | 117 | %\n($ in millions)",
+                   table_headings=("Jul 26, 2026 | Jul 27, 2025",))  # fmt: skip
+    text = "Data Center revenue was up 117% from $41,096 million in the quarter ended {}, 2025."
+    for month, fine in (("July 27", True), ("June 27", False)):
+        checked = run(text.format(month), "Data Center | 89,023 | 41,096 | 117 | %",
+                      Evidence({"P1": held}, {}))  # fmt: skip
+        assert checked.ok is fine, checked.problems
+
+
+def test_only_the_clause_about_what_is_missing_is_dropped():
+    text = "The 10-Q added a warning about power; the 10-K did not mention it."
+    kept = without_absence(Claim(text, ()))
+    assert kept
+    assert kept.text == "The 10-Q added a warning about power."
+    assert without_absence(Claim("The 10-K did not mention it.", ())) is None
+
+
+def test_saying_a_filing_added_or_kept_wording_needs_the_other_filing():
+    words = "Delays could reduce our revenue and harm our business."
+    old = passage(words, end=date(2026, 1, 25), accession="A-0")
+    both = Evidence({"P1": passage(words), "P2": old}, {}, compares_filings=True)
+    added = "The 10-Q added new risk language about delays."
+    kept = "The 10-Q retained the 10-K's warning about delays."
+    assert not run(added, words, both).ok
+    assert not run(kept, words, both).ok
+    # Code found the paragraph in one filing only: that proves an addition, not a repeat.
+    one_sided = Evidence(both.passages, {}, compares_filings=True, one_sided=frozenset({"P1"}))
+    assert run(added, words, one_sided).ok
+    assert not run(kept, words, one_sided).ok
+    assert check(Claim(kept, (Quote("P1", words), Quote("P2", words))), both).ok

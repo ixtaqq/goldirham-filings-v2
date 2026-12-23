@@ -218,3 +218,84 @@ def test_the_website_role_can_answer_but_not_change_filings(conn, make_gateway, 
         conn.rollback()
         conn.execute("RESET ROLE")
         conn.commit()  # or the next rollback would bring the role back
+
+
+def test_another_model_repairs_when_the_first_is_busy(conn, make_gateway, provider, cited):
+    busy = httpx.Response(429, json={"error": {"message": "busy"}})
+    provider.replies = [
+        draft(claim("Data Center revenue was $98.0 billion.", cited)), busy,
+        draft(claim("Data Center revenue was $89.0 billion.", cited)),
+    ]  # fmt: skip
+    result = answer(conn, make_gateway(), ASK)
+    assert result.status == "answered"
+    assert result.model == (
+        "openrouter:nvidia/nemotron-3.5-super-vl:free and openrouter:particle-ai/particle-1:free"
+    )
+
+
+def test_a_failing_embedding_service_is_left_alone_for_a_while(conn, make_gateway, provider):
+    model = "openrouter:nvidia/nemotron-3.5-embed-1b:free"
+    conn.execute(
+        "INSERT INTO embeddings SELECT id, %s, '[1,2,3]'::halfvec FROM chunks LIMIT 1", (model,)
+    )
+    provider.replies = [httpx.Response(400, json={}), draft(), draft()]
+    try:
+        for _ in range(2):
+            assert answer(conn, make_gateway(), ASK, use_cache=False).search_mode == "keyword"
+        assert sum(path.endswith("/embeddings") for path, _, _ in provider.requests) == 1
+    finally:
+        conn.rollback()
+        conn.execute("DELETE FROM embeddings WHERE model = %s", (model,))
+        conn.commit()
+
+
+@pytest.mark.parametrize("listed", ["F1", "F9"])
+def test_a_figure_listed_beside_a_quote_is_ignored_unless_written(
+    conn, make_gateway, provider, cited, listed
+):
+    provider.replies = [draft(claim("Data Center revenue rose 117%.", cited, facts=[listed]))]
+    result = answer(conn, make_gateway(), ASK)
+    assert (result.status, result.chat_calls) == ("answered", 1)
+    assert result.claims[0].facts == []
+
+
+def test_a_made_up_figure_still_fails(conn, make_gateway, provider, cited):
+    for wrong in (
+        claim("Data Center revenue was {{F9}}.", cited),
+        claim("Data Center revenue rose.", quote="", facts=["F9"]),
+    ):
+        provider.replies = [draft(wrong), draft(wrong)]
+        result = answer(conn, make_gateway(), ASK, use_cache=False)
+        assert (result.claims, result.removed) == ([], 1)
+
+
+def test_saying_the_filings_are_silent_counts_as_a_decline(conn, make_gateway, provider, cited):
+    provider.replies = [draft(claim("The filing does not disclose unit prices.", cited))]
+    result = answer(conn, make_gateway(), ASK)
+    assert (result.status, result.claims, result.chat_calls) == ("declined", [], 1)
+    assert result.not_found == ["The filing does not disclose unit prices."]
+
+
+CHANGED = (
+    "How did NVIDIA's Data Center revenue change between its fiscal 2026 10-K and its latest 10-Q?"
+)
+
+
+def test_a_comparison_that_shows_one_filing_is_sent_back_then_marked_partial(
+    conn, make_gateway, provider
+):
+    provider.replies = [draft()]
+    answer(conn, make_gateway(), CHANGED, use_cache=False)
+    sent = provider.chats[0]["messages"][1]["content"]
+    number, words = next(
+        (part.split("]")[0], part.split("<<<\n")[1][:60])
+        for part in sent.split("\n\n[")[1:]
+        if "10-K" in part.split("\n")[0]
+    )
+    provider.requests.clear()
+    one_side = claim("The 10-K describes the business.", number, words)
+    provider.replies = [draft(one_side), draft(one_side)]
+    result = answer(conn, make_gateway(), CHANGED, use_cache=False)
+    assert "only covers one filing" in provider.chats[1]["messages"][-1]["content"]
+    assert (result.status, len(result.claims)) == ("partial", 1)
+    assert result.not_found == ["What the other filing says about this."]

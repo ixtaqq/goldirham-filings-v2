@@ -13,8 +13,12 @@ Checked on 2026-12-23. "Not checked" means nobody has confirmed it, so don't rel
 | Supabase instead of Neon | No room: both free projects are in use |
 | SEC access | `data.sec.gov` answers. `www.sec.gov`, which holds the filings, refuses requests without a real contact |
 | Vercel's Python settings | Confirmed in its docs: `[tool.vercel] entrypoint`, and `functions` keyed by the entrypoint file |
-| One live chat call and one live embedding call | **Not checked.** Needs an OpenRouter key |
-| Vector size, and the largest batch that works | **Not checked.** Same reason. The schema accepts any size |
+| One live chat call | Works. `nemotron-3.5-super-vl:free` and `particle-1:free` both answered with valid structured output, at a charge of $0 |
+| One live embedding call | **Failed.** Both free embedding models are down at the provider: the 8b one replied "DEGRADED function cannot be invoked", and the 1b one didn't reply in 50 seconds. Try again before relying on them |
+| Do refused requests use up the daily quota? | It seems not. Its count roughly matched the requests that worked (48 used after about 49), and it can lag by a few. The code still counts every attempt |
+| Where to see the real count | `GET /api/v1/key` returns `free_model_daily_requests` with used, limit and remaining |
+| How often are free models busy? | Often. `particle-1` and `intellect-4` replied 429 to back-to-back requests, with a 1-second wait suggested. `nemotron-3.5-super-vl` never did in 48 |
+| Vector size, and the largest batch that works | **Not checked.** Needs a working embedding model. The schema accepts any size |
 | Do embedding requests use up the daily quota? | **Not checked.** The code assumes they do |
 | What free providers keep or train on | **Not checked.** The site tells visitors they may keep questions |
 | Is Vercel's free plan for non-commercial use only? | **Not confirmed.** Two searches of its docs found nothing. Read its terms before earning money from this |

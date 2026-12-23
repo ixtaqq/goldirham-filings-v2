@@ -4,17 +4,17 @@
 
 These need accounts or decisions that only the owner can make.
 
-1. **Keys.** Copy `.env.example` to `.env` and fill it in. Never paste keys into a chat.
-   - [OpenRouter key](https://openrouter.ai/keys). No card is needed.
+1. **Keys.** Copy `.env.example` to `.env` and fill in the copy. Git tracks `.env.example`, so never put a key there, and never paste one into a chat.
+   - [OpenRouter key](https://openrouter.ai/keys). No card is needed. Done on the owner's PC on 2026-12-23.
    - [Neon](https://neon.tech) project, with its pooled and direct addresses.
    - `SEC_CONTACT`: a real name and email. SEC requires it.
    - [Groq key](https://console.groq.com/keys), optional. Set `GROQ_HAS_NO_BILLING=true` only if the account has no payment method.
    - `SESSION_SECRET` and `PROXY_TOKEN`: two different random strings.
 2. **Check them:** `uv run filings doctor`. It also compares every company number with SEC's list.
 3. **First load:** `uv run filings migrate`, then `uv run filings ingest NVDA`. The parser has only seen saved text and small test pages, so read a few sections against the real filing before loading the rest.
-4. **Embed:** `uv run filings embed`, once a day until it finishes. At 20 requests a day and 64 passages a request, about 12,000 passages take around ten days. Search works on words until then.
+4. **Embed:** `uv run filings embed`, once a day until it finishes. If it says the embedding model isn't responding, the provider is down. Try again later. At 20 requests a day and 64 passages a request, about 12,000 passages take around ten days. Search works on words until then.
 5. **Choose models:** `uv run filings eval run --model openrouter:<id>` for each candidate, then `eval score`. Read the answers yourself, and drop any model that gives a figure for the wrong period. Put the order in `ANSWER_MODELS`.
-6. **Write the 60 release questions,** once all 12 companies are loaded. Questions written now would only cover five. Only the owner marks a question as checked, after reading the filing.
+6. **Write the 60 release questions,** once all 12 companies are loaded. Questions written now would only cover five. Include `figure` questions with `gold_facts`, or wrong figures can't be measured. Only the owner marks a question as checked, after reading the filing.
 7. **Deploy**, then connect Claude to `/mcp` and try search, draft and check.
 8. **Release run,** once, with `--questions evals/heldout-v2.jsonl --limit 0`. Then update `evals/published.json`, including any missed target.
 
@@ -58,5 +58,5 @@ The website uses `website`, which can't change filings. The daily job uses `load
 | Command | Checks |
 | --- | --- |
 | `uv run pytest` | Everything in Python, with no live model |
-| `npm test --prefix web` | The website on desktop and phone, with the API and site running |
+| `npm test --prefix web` | The website on desktop and phone, with the API and site running. Start the API with `OPENROUTER_API_KEY` empty, or the tests spend real quota |
 | `uv run filings eval retrieval` | Search quality on the current database |

@@ -16,3 +16,5 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 next-env.d.ts
+# One-off trials. Qualification and release runs are kept.
+evals/runs/live-*

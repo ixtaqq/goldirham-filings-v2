@@ -12,7 +12,7 @@ from typing import Any, Literal
 import httpx
 
 from filings.ai.budget import Budget, next_reset
-from filings.ai.catalogue import OPENROUTER, Catalogue
+from filings.ai.catalogue import OPENROUTER, Catalogue, ModelInfo
 from filings.config import Purpose, Settings
 from filings.db import Conn
 from filings.errors import PaidCallRefused, QuotaSpent, Unavailable
@@ -22,6 +22,13 @@ GROQ = "https://api.groq.com/openai/v1"
 GROQ_FREE_MODELS = frozenset({"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"})
 # Groq's free plan counts prompt and output together: 8,000 tokens a minute.
 GROQ_MAX_TOKENS = 8000
+# Thinking counts as output, so a model that always thinks needs more room to finish.
+THINKING_TOKENS = 8000
+# The longest wait for one reply, in seconds. A person is waiting for live and MCP calls.
+LONGEST = {"live": 40.0, "mcp": 40.0, "ingest": 75.0, "eval": 75.0}
+QUICK_EMBEDDING = 6.0
+# A busy free model usually says to come back in a second. A longer wait isn't worth it.
+LONGEST_PAUSE = 3.0
 Provider = Literal["openrouter", "groq"]
 
 
@@ -56,10 +63,13 @@ class ChatResult[T]:
 class _TryNext(Exception):
     """This model can't answer now; the next one on the ladder may."""
 
-    def __init__(self, outcome: str, provider_done: bool = False) -> None:
+    def __init__(
+        self, outcome: str, provider_done: bool = False, pause: float | None = None
+    ) -> None:
         super().__init__(outcome)
         self.outcome = outcome
         self.provider_done = provider_done
+        self.pause = pause  # seconds after which the same model may answer
 
 
 class Gateway:
@@ -69,10 +79,13 @@ class Gateway:
         config: Settings,
         http: httpx.Client | None = None,
         visitor_key: str | None = None,
+        seconds: float | None = None,
     ) -> None:
+        """`seconds` is how long all calls together may take."""
         self.conn = conn
+        self.ends = time.monotonic() + seconds if seconds else None
         self.config = config
-        self.http = http or httpx.Client(timeout=httpx.Timeout(75, connect=10))
+        self.http = http or httpx.Client()
         self.visitor_key = visitor_key
         self.budget = Budget(conn, config)
         # Raw replies since the last clear(), kept so evaluations can be scored again.
@@ -87,19 +100,20 @@ class Gateway:
 
     # --- the cost guard ---------------------------------------------------------------
 
-    def ensure_free(self, ref: ModelRef) -> None:
+    def ensure_free(self, ref: ModelRef) -> ModelInfo | None:
         """Raise PaidCallRefused unless this call can't cost anything."""
         if ref.provider == "groq":
             if ref.model not in GROQ_FREE_MODELS:
                 raise PaidCallRefused(f"{ref.model} isn't on Groq's free plan.")
             if not self.config.groq_has_no_billing:
                 raise PaidCallRefused("Groq is off until GROQ_HAS_NO_BILLING is confirmed.")
-            return
+            return None
         if not ref.model.endswith(":free"):
             raise PaidCallRefused(f"{ref.model} isn't a free model.")
         info = self.catalogue.get(ref.model)
         if info is None or not info.is_free:
             raise PaidCallRefused(f"{ref.model} isn't listed as free today.")
+        return info
 
     # --- calls ------------------------------------------------------------------------
 
@@ -129,20 +143,28 @@ class Gateway:
                     continue
                 sent = small
             try:
-                self.ensure_free(ref)
+                info = self.ensure_free(ref)
             except PaidCallRefused:
                 self._log(ref, purpose, "refused_paid", 0)
                 continue
-            try:
-                self._reserve(ref.provider, purpose)
-                return self._chat_once(ref, sent, schema, parse, purpose, max_tokens)
-            except QuotaSpent as error:
-                spent = error
-                finished.add(ref.provider)
-            except _TryNext as skipped:
-                if skipped.provider_done:
-                    spent = QuotaSpent("Today's free AI requests are used up.", next_reset())
+            thinks = info is not None and info.always_thinks
+            for retry in (False, True):
+                if self._left() < LONGEST_PAUSE:
+                    raise Unavailable("The free AI models took too long. Try again soon.")
+                try:
+                    self._reserve(ref.provider, purpose)
+                    return self._chat_once(ref, sent, schema, parse, purpose, max_tokens, thinks)
+                except QuotaSpent as error:
+                    spent = error
                     finished.add(ref.provider)
+                    break
+                except _TryNext as skipped:
+                    if skipped.provider_done:
+                        spent = QuotaSpent("Today's free AI requests are used up.", next_reset())
+                        finished.add(ref.provider)
+                    if retry or skipped.pause is None:
+                        break
+                    self.sleep(skipped.pause)
         if spent:
             raise spent
         raise Unavailable("None of the free AI models could answer just now. Try again soon.")
@@ -169,6 +191,11 @@ class Gateway:
 
     # --- plumbing ---------------------------------------------------------------------
 
+    sleep = staticmethod(time.sleep)
+
+    def _left(self) -> float:
+        return self.ends - time.monotonic() if self.ends else float("inf")
+
     def _key(self, provider: str) -> str:
         if provider == "groq":
             return "" if self.visitor_key else self.config.groq_api_key.get_secret_value()
@@ -187,11 +214,12 @@ class Gateway:
         parse: Callable[[str], T],
         purpose: Purpose,
         max_tokens: int,
+        thinks: bool,
     ) -> ChatResult[T]:
         payload: dict[str, Any] = {
             "model": ref.model,
             "messages": list(messages),
-            "max_tokens": max_tokens,
+            "max_tokens": THINKING_TOKENS if thinks else max_tokens,
             "temperature": 0,
             "response_format": {
                 "type": "json_schema",
@@ -199,7 +227,9 @@ class Gateway:
             },
         }
         if ref.provider == "openrouter":
-            payload["reasoning"] = {"effort": "low", "exclude": True}
+            payload["reasoning"] = (
+                {"effort": "low", "exclude": True} if thinks else {"enabled": False}
+            )
         else:
             payload["reasoning_effort"] = "low"
         body, latency = self._post(ref, "/chat/completions", payload, purpose)
@@ -230,6 +260,9 @@ class Gateway:
                 "max_price": {"prompt": 0, "completion": 0},
                 "require_parameters": path == "/chat/completions",
             }
+        longest = LONGEST[purpose]
+        if path == "/embeddings" and purpose in ("live", "mcp"):
+            longest = QUICK_EMBEDDING  # searching by words alone beats waiting
         started = time.monotonic()
         self.sent += 1
         try:
@@ -237,6 +270,7 @@ class Gateway:
                 base + path,
                 json=payload,
                 headers={"Authorization": f"Bearer {self._key(ref.provider)}"},
+                timeout=httpx.Timeout(max(1.0, min(longest, self._left())), connect=10),
             )
         except httpx.HTTPError as error:
             self._log(ref, purpose, "no_response", _ms(started))
@@ -259,7 +293,8 @@ class Gateway:
             if done and not self.visitor_key:
                 self.budget.close_day(ref.provider)
             self._log(ref, purpose, "daily_limit" if done else "rate_limited", latency)
-            raise _TryNext("rate_limited", provider_done=done)
+            pause = None if done else _pause(response)
+            raise _TryNext("rate_limited", provider_done=done, pause=pause)
         if status != 200:
             self._log(ref, purpose, f"http_{status}", latency)
             raise _TryNext(f"http_{status}")
@@ -303,6 +338,14 @@ def _rough_tokens(messages: Sequence[dict[str, str]]) -> int:
 
 def _fits_groq(messages: Sequence[dict[str, str]], max_tokens: int) -> bool:
     return _rough_tokens(messages) + max_tokens <= GROQ_MAX_TOKENS
+
+
+def _pause(response: httpx.Response) -> float | None:
+    try:
+        wait = float(response.headers.get("retry-after", ""))
+    except ValueError:
+        return None
+    return max(1.0, wait) if wait <= LONGEST_PAUSE else None
 
 
 def _daily_limit_hit(response: httpx.Response, failure: dict[str, Any]) -> bool:

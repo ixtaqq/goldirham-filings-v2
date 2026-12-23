@@ -10,6 +10,6 @@
 | `examples.json` | Questions behind the saved answers on the first page |
 | `fixtures/` | Text of 11 real filings, their figures from SEC, and v1's stored vectors |
 
-A `figure` question lists `gold_facts`: the company, value, last day of the period, and length (`quarter`, `year` and so on). `filings eval score` names every answer that doesn't rest on all of them.
+A `figure` question lists `gold_facts`: the company, value, last day of the period, and length (`quarter`, `year` and so on). `filings eval score` names every answer that doesn't rest on all of them, and says how many it checked in `figures_checked`. The 93 questions from the first version have no figure key, so they can't measure wrong figures. The new release questions must.
 
 `checked_by` and `checked_at` may only be filled in by the owner, after reading the filing.

@@ -2,6 +2,27 @@
 
 Newest first. Search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-23: What the first live answers changed
+
+Ten development questions went to `nemotron-3.5-super-vl:free` twice, with fixes in between, and the five that went wrong a third time. This is a trial, not the qualification run: the questions were picked by hand, and fixes were made after reading the answers.
+
+| Found | Changed |
+| --- | --- |
+| Thinking used 2,700 to 3,000 tokens and took 39 to 49 seconds. One model ran out of room | Thinking is off unless the model requires it. The next 44 requests took 4 seconds on average, and 14 at most |
+| The model cited "F1" when no figure was supplied, so almost every answer needed a second request | A figure listed but not written in a quoted claim is ignored. The prompt says when there are none |
+| "117 \| %" and "Jul 27, 2025" in tables weren't read, so correct claims were refused | Both are read |
+| Two real quotes joined with "..." were refused | Each piece is checked separately, and each must be exact |
+| "The filings do not disclose X" passed as an answer | No quote can prove that, so it counts as not found |
+| A comparison that quoted one filing was marked "answered" | It is sent back once, then marked partial |
+| "The 10-Q retained the 10-K's statement" passed with a quote from the 10-Q alone. It was true, but nothing had proved it | Saying a filing added wording needs quotes from both, or a paragraph that code found in only one. Saying it kept wording always needs both |
+| The score listed no wrong figures, but no question had a figure to check against | The score now says how many it checked |
+| Free models are often busy | One retry after a wait of up to 3 seconds, then the next model |
+| An embedding outage would have held a visitor for 75 seconds | 6 seconds at most, then search by words, and no new attempt for 5 minutes |
+
+Every claim shown with a number was read against its source: each quote was word for word in the filing, and no value or period was wrong. `cross-company-001` went from a wrong decline to a correct answer covering all three companies.
+
+Still weak: asked how a headcount changed between two filings, the model subtracted the numbers itself. That claim was refused, so the answer was only partial. The last fixes were checked by replaying saved replies, not by asking again. The stricter rule for added and kept wording also refuses some true claims, so expect more partial comparisons until the clearer repair message has been tried live.
+
 ## 2026-12-23: Weight words by how rare they are
 
 Postgres ranks "OpenAI" and "year" alike. Each word now counts by how rare it is in the filings being searched, and company names and filing words are left out, since the scope already covers them.
@@ -48,5 +69,5 @@ It is due to be withdrawn on 2027-01-07.
 
 ## Not decided yet
 
-- **The model ladder.** The current order is a guess. It needs the 20-question qualification run for each model.
+- **The model ladder.** `nemotron-3.5-super-vl` is first because it was fast and never busy in 48 trial requests. That isn't enough. Each model still needs the 20-question qualification run.
 - **The context line before each passage.** The brief says to keep it only if it helps. That needs the real embedding model.

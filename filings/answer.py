@@ -28,9 +28,19 @@ from filings.errors import FilingsError, QuotaSpent, Unavailable
 from filings.facts import Fact, FactView, Length
 from filings.resolve import GROWTH, Filing, Scope, is_plain_figure, resolve
 from filings.search import Mode, Passage, get_passage, load_filings, search
-from filings.verify import REFERENCE, Checked, Claim, Evidence, Quote, check
+from filings.verify import (
+    REFERENCE,
+    Checked,
+    Claim,
+    Evidence,
+    Quote,
+    check,
+    covers_both_sides,
+    says_absent,
+    without_absence,
+)
 
-PROMPT_VERSION = "answer.v1"
+PROMPT_VERSION = "answer.v2"
 PROMPT = Path(__file__).parent.parent / "prompts" / f"{PROMPT_VERSION}.txt"
 MAX_CHAT_CALLS = 3
 MAX_QUESTION = 500
@@ -277,15 +287,18 @@ def answer_events(
             draft = writer.ask(final=True)
         yield "checking"
         evidence = _evidence(conn, scope, bundle)
-        kept, failed = _split(draft, evidence)
-        if failed and writer.calls < MAX_CHAT_CALLS:
+        kept, failed, absent = _split(draft, evidence)
+        half = bool(kept) and not covers_both_sides(kept, evidence)
+        if (failed or half) and writer.calls < MAX_CHAT_CALLS:
             try:
-                fixed = writer.repair(failed)
+                fixed = writer.repair(failed, half)
             except FilingsError:
                 pass  # keep what already passed
             else:
-                more, failed = _split(fixed, evidence)
+                more, failed, unsaid = _split(fixed, evidence)
                 kept += [pair for pair in more if pair[0].text not in {c.text for c, _ in kept}]
+                absent += unsaid
+                half = not covers_both_sides(kept, evidence)
     except FilingsError as error:
         if link:
             yield _changes_only(base, link, error)
@@ -301,7 +314,10 @@ def answer_events(
         return
 
     claims = [render(claim, checked, bundle) for claim, checked in kept[:MAX_CLAIMS]]
-    missing = [m.strip() for m in draft.not_found if m.strip()][:4]
+    missing = [m.strip() for m in draft.not_found if m.strip()] or absent
+    if claims and half:
+        missing.append("What the other filing says about this.")
+    missing = list(dict.fromkeys(missing))[:4]
     if claims:
         status: Status = "partial" if missing or failed else "answered"
         message = ""
@@ -310,7 +326,7 @@ def answer_events(
         message = "The filings in scope don't answer this. These passages are the closest."
     result = base.model_copy(update={
         "status": status, "message": message, "claims": claims, "not_found": missing,
-        "removed": len(failed), "model": writer.model, "chat_calls": writer.calls,
+        "removed": len(failed), "model": writer.credit, "chat_calls": writer.calls,
         "latency_ms": writer.latency_ms, "closest": [] if claims else base.closest,
         "nearest_facts": [] if claims else base.nearest_facts,
     })  # fmt: skip
@@ -347,22 +363,41 @@ class _Writer:
         self.calls = 0
         self.latency_ms = 0
         self.model: str | None = None
+        self.repaired_by: str | None = None
         self.last = ""
 
     def ask(self, final: bool = False) -> Draft:
         return self._send([], final)
 
-    def repair(self, failed: Sequence[tuple[Claim, Checked]]) -> Draft:
+    def repair(self, failed: Sequence[tuple[Claim, Checked]], half: bool = False) -> Draft:
         """Send back only the claims that failed, with the exact reasons."""
-        lines = [f"- {claim.text}\n  Problem: {' '.join(c.problems)}" for claim, c in failed]
-        note = (
-            "These claims failed a check against the evidence:\n" + "\n".join(lines) + "\n\n"
-            "Return the JSON object again with only these claims, corrected. Drop a claim if the"
-            ' evidence can\'t support it, and set action to "answer".'
-        )
-        return self._send(
+        note = ""
+        if failed:
+            lines = [f"- {claim.text}\n  Problem: {' '.join(c.problems)}" for claim, c in failed]
+            note = (
+                "These claims failed a check against the evidence:\n" + "\n".join(lines) + "\n\n"
+                "Return the JSON object again with only these claims, corrected. Drop a claim if"
+                " the evidence can't support it. "
+            )
+        if half:
+            note += (
+                "The comparison only covers one filing. Add one claim that says what the other"
+                " filing says, with a quote from it. Don't work out a difference yourself. "
+            )
+        note += 'Set action to "answer".'
+        first = self.model
+        draft = self._send(
             [{"role": "assistant", "content": self.last}, {"role": "user", "content": note}], True
         )
+        self.model, self.repaired_by = first, self.model
+        return draft
+
+    @property
+    def credit(self) -> str | None:
+        """Which model wrote the answer. Two, when another one repaired it."""
+        if self.model and self.repaired_by and self.repaired_by != self.model:
+            return f"{self.model} and {self.repaired_by}"
+        return self.model
 
     def _send(self, extra: list[dict[str, str]], final: bool) -> Draft:
         self.calls += 1
@@ -377,12 +412,16 @@ class _Writer:
         )  # fmt: skip
         reply = self.gateway.chat(
             full, self.schema, parse_draft, purpose=self.purpose, small=small,
-            models=[self.model] if self.model and extra else self.ladder,
+            models=self._order() if extra else self.ladder,
         )  # fmt: skip
         self.model = reply.model
         self.last = reply.raw
         self.latency_ms += reply.latency_ms
         return reply.value
+
+    def _order(self) -> list[str]:
+        """The model that wrote the draft first, then the others if it's busy."""
+        return sorted(self.ladder, key=lambda name: name != self.model)
 
 
 def describe(
@@ -404,6 +443,8 @@ def describe(
                     f" {new.period}: {change.difference}{percent}"
                 )
         parts.append("Facts:\n" + "\n".join(rows))
+    else:
+        parts.append("Facts: none supplied. Leave fact_ids empty and quote a passage each time.")
     for key, passage in list(bundle.passages.items())[:limit]:
         end = f"{passage.period_end:%B} {passage.period_end.day}, {passage.period_end.year}"
         kind = "year" if passage.form == "10-K" else "quarter"
@@ -547,19 +588,27 @@ def _evidence(conn: Conn, scope: Scope, bundle: Bundle) -> Evidence:
 
 def _split(
     draft: Draft, evidence: Evidence
-) -> tuple[list[tuple[Claim, Checked]], list[tuple[Claim, Checked]]]:
+) -> tuple[list[tuple[Claim, Checked]], list[tuple[Claim, Checked]], list[str]]:
+    """Claims that passed, claims that failed, and statements about what isn't there."""
+    absent: list[str] = []
     kept: list[tuple[Claim, Checked]] = []
     failed: list[tuple[Claim, Checked]] = []
     for item in draft.claims:
         if not item.text.strip():
             continue
-        claim = Claim(
-            item.text.strip(), tuple(Quote(q.passage_id, q.quote) for q in item.evidence),
-            tuple(item.fact_ids),
-        )  # fmt: skip
+        quotes = tuple(Quote(q.passage_id, q.quote) for q in item.evidence)
+        # A figure listed but not written in a quoted claim supports nothing. Leaving it out
+        # keeps unrelated proof off the page, and the quotes must still pass every check.
+        claim = Claim(item.text.strip(), quotes, () if quotes else tuple(item.fact_ids))
+        if says_absent(claim, evidence):
+            rest = without_absence(claim)
+            if rest is None:
+                absent.append(claim.text)
+                continue
+            claim = rest
         checked = check(claim, evidence)
         (kept if checked.ok else failed).append((claim, checked))
-    return kept, failed
+    return kept, failed, absent
 
 
 # --- rendering ----------------------------------------------------------------------------

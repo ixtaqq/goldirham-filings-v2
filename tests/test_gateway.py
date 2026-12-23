@@ -200,3 +200,32 @@ def test_the_daily_check_reports_models_to_act_on():
     }  # fmt: skip
     found = problems(["a", "b", "c", "gone"], live, today)
     assert [f.split()[0] for f in found] == ["b", "c", "gone"]
+
+
+def test_thinking_is_off_unless_the_model_requires_it(make_gateway, provider):
+    provider.thinkers = {"particle-ai/particle-1:free"}
+    provider.replies = [httpx.Response(500, json={}), "ok"]
+    ask(make_gateway())
+    first, second = provider.chats
+    assert first["reasoning"] == {"enabled": False}
+    assert second["reasoning"]["effort"] == "low"
+    assert second["max_tokens"] > first["max_tokens"]
+
+
+@pytest.mark.parametrize(("wait", "models"), [("1", 1), ("30", 2), ("", 2)])
+def test_a_busy_model_is_asked_again_only_after_a_short_pause(make_gateway, provider, wait, models):
+    busy = httpx.Response(429, json={"error": {"message": "busy"}}, headers={"Retry-After": wait})
+    provider.replies = [busy, "ok"]
+    gateway, pauses = make_gateway(), []
+    gateway.sleep = pauses.append
+    assert ask(gateway).value == "ok"
+    assert len({body["model"] for body in provider.chats}) == models
+    assert pauses == ([1.0] if models == 1 else [])
+
+
+def test_a_person_never_waits_for_the_whole_ladder(make_gateway, provider):
+    gateway = make_gateway()
+    gateway.ends = time.monotonic() + 1
+    with pytest.raises(Unavailable, match="too long"):
+        ask(gateway)
+    assert provider.chats == []

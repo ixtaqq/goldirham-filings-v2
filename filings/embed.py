@@ -87,6 +87,15 @@ class QueryEmbedder:
         self.purpose = purpose
         self.requests = 0
 
+    def _failing(self, model: str) -> bool:
+        """The last request failed minutes ago, so don't make this person wait for another."""
+        row = self.conn.execute(
+            "SELECT outcome <> 'ok' AND at > now() - interval '5 minutes' FROM ai_calls"
+            " WHERE provider || ':' || model = %s ORDER BY id DESC LIMIT 1",
+            (model,),
+        ).fetchone()
+        return bool(row and row[0])
+
     def __call__(self, text: str) -> list[float] | None:
         model = self.gateway.config.embedding_model
         digest = hashlib.sha256(" ".join(text.lower().split()).encode()).hexdigest()
@@ -100,6 +109,8 @@ class QueryEmbedder:
             "SELECT 1 FROM embeddings WHERE model = %s LIMIT 1", (model,)
         ).fetchone():
             return None  # nothing to compare a vector with yet
+        if self.purpose in ("live", "mcp") and self._failing(model):
+            return None
         try:
             vector = self.gateway.embed([text], purpose=self.purpose)[0]
         except FilingsError:
