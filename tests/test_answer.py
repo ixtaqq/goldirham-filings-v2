@@ -202,6 +202,7 @@ def test_a_comparison_without_a_model_still_shows_what_changed(conn, make_gatewa
                     "What changed in Microsoft's risk factors since last year?")  # fmt: skip
     assert (result.status, provider.requests) == ("changes", [])
     assert "46 paragraphs were reworded, 17 are new" in result.message
+    assert " 1 are " not in result.message
     assert result.resets_at is not None
 
 

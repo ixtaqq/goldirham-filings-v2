@@ -102,6 +102,7 @@ def ingest_company(conn: Conn, edgar: Edgar, company: Company, say: Say = print)
             html = decode(edgar.get(filing.url))
             sections = split_sections(html_to_text(html), filing.form)
             count = store_filing(conn, filing, fiscal_focus(html), sections)
+            conn.commit()  # so a later failure can't undo this filing
         except Exception as error:  # reported by name, and the job carries on
             conn.rollback()
             report.failed.append(f"{company.ticker} {filing.form} {filing.period_end}: {error}")
@@ -111,6 +112,7 @@ def ingest_company(conn: Conn, edgar: Edgar, company: Company, say: Say = print)
             f" {count} passages")  # fmt: skip
     try:
         refresh_facts(conn, company.cik, edgar.company_facts(company.cik))
+        conn.commit()
     except Exception as error:  # figures from the last run stay in place
         conn.rollback()
         report.failed.append(f"{company.ticker} figures: {error}")

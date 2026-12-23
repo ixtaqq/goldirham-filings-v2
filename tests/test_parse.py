@@ -48,6 +48,22 @@ def test_a_10q_keeps_its_two_item_ones_apart():
     assert [s.item for s in split_sections(text, "10-Q")] == ["I-1", "I-2", "II-1", "II-1A"]
 
 
+def test_statements_printed_after_the_last_item_belong_to_item_8():
+    report = "Report of Independent Registered Public Accounting Firm"
+    statements = f"{report}\nTo the Stockholders\n" + PROSE * 40
+    front = f"Item 1. Business\n{PROSE}\nItem 1A. Risk Factors\n{PROSE}\nItem 7. MD&A\n{PROSE}\n"
+    text = (
+        f"{front}Item 8. Financial Statements\nSee Item 15.\n"
+        f"Item 15. Exhibits\n{report} | 49\n{statements}"
+    )
+    found = {s.item: s.text for s in split_sections(text, "10-K")}
+    assert found["8"].startswith("Item 8. Financial Statements\nSee Item 15.\n" + report + "\nTo")
+    assert found["15"] == f"Item 15. Exhibits\n{report} | 49"
+    # A filing that already has its statements in Item 8 is left alone.
+    usual = f"{front}Item 8. Financial Statements\n{statements}\nItem 15. Exhibits\n{statements}"
+    assert len({s.item: s.text for s in split_sections(usual, "10-K")}["15"]) > 30_000
+
+
 def test_a_filing_without_item_headings_stays_whole_and_says_so():
     (only,) = split_sections("Our business\n" + PROSE, "10-K")
     assert (only.item, only.title) == ("all", "Whole filing")

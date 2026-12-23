@@ -34,6 +34,8 @@ class Sec:
                 "filingDate": ["2026-08-20", "2026-06-02", "2025-08-20", "2025-09-01"],
                 "primaryDocument": ["a.htm", "b.htm", "c.htm", "d.htm"],
             }}})  # fmt: skip
+        if "companyfacts" in path and "companyfacts" in self.broken:
+            return httpx.Response(404)
         if "companyfacts" in path:
             return httpx.Response(200, json={"facts": {"us-gaap": {"Revenues": {
                 "label": "Revenues", "units": {"USD": [{
@@ -85,6 +87,18 @@ def test_one_bad_filing_does_not_stop_the_others(conn, edgar, sec, lam):
     assert report.added == ["1-25-1"]
     assert "2026-06-28" in report.failed[0]
     assert conn.execute("SELECT count(*) FROM facts WHERE cik = %s", (lam.cik,)).fetchone()[0]
+
+
+@pytest.mark.parametrize("broken", ["c.htm", "companyfacts"])
+def test_a_later_failure_keeps_what_was_already_loaded(conn, edgar, sec, lam, broken):
+    sec.broken = {broken}
+    report = ingest.ingest_company(conn, edgar, lam, say=lambda _: None)
+    conn.commit()
+    stored = {
+        row[0] for row in conn.execute("SELECT accession FROM filings WHERE cik = %s", (lam.cik,))
+    }
+    assert len(report.failed) == 1
+    assert stored == set(report.added) != set()
 
 
 def test_every_request_names_a_contact_and_only_reaches_sec(edgar, sec):

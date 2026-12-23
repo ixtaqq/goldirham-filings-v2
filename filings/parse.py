@@ -14,7 +14,7 @@ from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from filings.edgar import Form
 
-PARSER_VERSION = "v2.1"
+PARSER_VERSION = "v2.2"
 WHOLE_DOCUMENT = "all"
 
 BLOCK_TAGS = frozenset(
@@ -77,6 +77,11 @@ SAME_TOPIC = {
     "controls": {"10-K": "9A", "10-Q": "I-4"},
 }
 MIN_REAL_SECTION = 1000
+MIN_STATEMENTS = 30_000
+# Alone on its line. The contents list repeats it with a page number.
+AUDITOR_REPORT = re.compile(
+    r"^report of independent registered public accounting firm\s*$", re.I | re.M
+)
 
 ITEM_LINE = re.compile(r"^item\s*(\d{1,2}[a-c]?)\s*(?:[.:\-–—|]|\s|$)", re.I)
 PART_LINE = re.compile(r"^part\s+(i{1,2}|iv|iii)\b", re.I)
@@ -204,9 +209,31 @@ def split_sections(text: str, form: Form) -> list[Section]:
         Section(h.key, titles[h.key], text[h.start : end].rstrip())
         for h, end in zip(chosen, ends, strict=False)
     ]
+    if form == "10-K":
+        sections = _with_statements(sections)
     real = {s.item for s in sections if len(s.text) >= MIN_REAL_SECTION}
     if not all(item in real for item in REQUIRED[form]):
         return [Section(WHOLE_DOCUMENT, "Whole filing", text)] if text else []
+    return sections
+
+
+def _with_statements(sections: list[Section]) -> list[Section]:
+    """Some filings only point to the statements in Item 8 and print them after the last
+    Item. Move them to Item 8, so their notes aren't cited as exhibits or a summary."""
+    at = {s.item: n for n, s in enumerate(sections)}
+    if "8" not in at or len(sections[at["8"]].text) >= MIN_REAL_SECTION:
+        return sections
+    stub = sections[at["8"]]
+    for item in ("15", "16"):
+        if item not in at:
+            continue
+        held = sections[at[item]]
+        found = AUDITOR_REPORT.search(held.text)
+        if found and len(held.text) - found.start() >= MIN_STATEMENTS:
+            moved = list(sections)
+            moved[at["8"]] = Section("8", stub.title, f"{stub.text}\n{held.text[found.start() :]}")
+            moved[at[item]] = Section(item, held.title, held.text[: found.start()].rstrip())
+            return moved
     return sections
 
 

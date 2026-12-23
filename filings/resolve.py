@@ -48,7 +48,14 @@ SINCE_LAST_YEAR = re.compile(
     r"|\b(?:year[- ]over[- ]year|from\s+(?:last|the\s+(?:prior|previous))\s+year)\b",
     re.I,
 )
-SINCE_LAST_QUARTER = re.compile(r"\bsince\s+(?:last|the\s+(?:prior|previous))\s+quarter\b", re.I)
+SINCE_LAST_QUARTER = re.compile(
+    r"\b(?:since|from|than|versus|vs\.?|compared\s+(?:to|with))\s+(?:last|the\s+(?:last|prior|previous))"
+    r"\s+(?:quarter|10-?Q|quarterly\s+report)\b|\bquarter[- ]over[- ]quarter\b",
+    re.I,
+)
+WHAT_CHANGED = re.compile(
+    r"\bwhat(?:['\u2019]s|\s+is|\s+has|\s+have)?\s+(?:chang|new|differ)", re.I
+)
 CHANGE = re.compile(
     r"\bchang(?:e|ed|es|ing)\b|\bcompar(?:e|ed|es|ison)\b|\bdiffer\w*\b|\bversus\b|\bvs\.?(?!\w)"
     r"|\bnew(?:ly added)?\s+(?:in|to|risks?)\b|\badded\b|\bremoved\b|\bno longer\b",
@@ -245,7 +252,9 @@ def resolve(question: str, filings: Sequence[Filing]) -> Scope:
     wants_change = bool(CHANGE.search(question))
     # "Since last year" compares two reports. "Last year" alone names one.
     since = SINCE_LAST_YEAR.search(question)
-    refs = find_periods(SINCE_LAST_YEAR.sub(" ", question) if since else question)
+    # Take the phrase out first, or "last quarter" would also be read as the newest quarter.
+    since_quarter = None if since else SINCE_LAST_QUARTER.search(question)
+    refs = find_periods(SINCE_LAST_QUARTER.sub(" ", SINCE_LAST_YEAR.sub(" ", question)))
 
     fourth = next((r for r in refs if r.quarter == 4), None)
     if fourth is None and (loose := QUARTER_NO_YEAR.search(question)) and not refs:
@@ -257,8 +266,17 @@ def resolve(question: str, filings: Sequence[Filing]) -> Scope:
 
     if not refs and since and (wants_change or scope.topics):
         refs = [_Ref(form="10-K", latest=2)]
-    elif not refs and SINCE_LAST_QUARTER.search(question):
+    elif since_quarter and refs in ([], [_Ref(form="10-Q", latest=1)], [_Ref(latest=1)]):
         refs = [_Ref(form="10-Q", latest=2)]
+    elif (
+        len(refs) == 1
+        and refs[0] in (_Ref(form="10-Q", latest=1), _Ref(form="10-K", latest=1))
+        and WHAT_CHANGED.search(question)
+        and not scope.concept
+        and len(scope.tickers) == 1
+    ):
+        # "What changed in its latest 10-Q?" needs the one before it as well.
+        refs = [_Ref(form=refs[0].form, latest=2)]
     elif not refs and wants_change and scope.topics and len(scope.tickers) == 1:
         refs = [_Ref(form="10-K", latest=2)]
     if not refs and (form := FORM.search(question)):

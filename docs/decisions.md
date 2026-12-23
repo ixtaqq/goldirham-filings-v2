@@ -2,6 +2,16 @@
 
 Newest first. Search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-23: What loading the real filings changed
+
+| Found | Changed |
+| --- | --- |
+| "Since last quarter" was read as "in the last quarter", so only one filing was used. "Since the previous 10-Q" compared two 10-Ks | Both compare the newest two 10-Qs. So does "What changed in the latest 10-Q?" None of the 93 older questions is read differently |
+| When one filing failed to load, the company's earlier filings in that run were lost too, but reported as added | Each filing is saved as soon as it is stored |
+| NVIDIA and Applied Materials print their financial statements after the last Item, so the notes would have been cited as "Exhibits" or "Summary" | They are stored under Item 8. The parser is now `v2.2` |
+
+Two limits remain. Intel's filings have no Item headings, so they are held whole and its sections can't be compared. After a 10-K, "since last quarter" compares the newest 10-Q with the last 10-Q, not with the 10-K in between.
+
 ## 2026-12-23: What the first live answers changed
 
 Ten development questions went to `nemotron-3.5-super-vl:free` twice, with fixes in between, and the five that went wrong a third time. This is a trial, not the qualification run: the questions were picked by hand, and fixes were made after reading the answers.

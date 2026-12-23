@@ -1,5 +1,6 @@
 """Working out which filings a question means, on the 11 real filings in the fixture."""
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -78,3 +79,35 @@ def test_figures_are_shown_exactly():
     assert fin.display_value(Decimal(96_221_000_000), "USD") == "$96,221 million"
     assert fin.display_value(Decimal(-1_234_567), "USD") == "-$1,234,567"
     assert fin.display_value(Decimal("24.67"), "USD/shares") == "$24.67 per share"
+
+
+@pytest.fixture
+def two_quarters(filings):
+    """The saved set has one 10-Q for most companies, so add the quarter before."""
+    newest = next(f for f in filings if f.ticker == "NVDA" and f.form == "10-Q")
+    before = replace(newest, accession="earlier", period_end=date(2026, 4, 26), fiscal_period="Q1")
+    return [*(f for f in filings if f.ticker == "NVDA" and f.form == "10-K"), before, newest]
+
+
+@pytest.mark.parametrize("question", [
+    "What changed in NVIDIA's risk factors since the last quarter?",
+    "What changed in NVIDIA's risk factors since last quarter?",
+    "What changed in NVIDIA's risk factors since the previous 10-Q?",
+    "What changed in NVIDIA's latest 10-Q?",
+    "How did NVIDIA's revenue change since last quarter?",
+])  # fmt: skip
+def test_since_last_quarter_compares_the_newest_two(two_quarters, question):
+    scope = resolve(question, two_quarters)
+    assert scope.kind == "comparison"
+    assert [(f.form, str(f.period_end)) for f in scope.filings] == [
+        ("10-Q", "2026-04-26"), ("10-Q", "2026-07-26"),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("question", [
+    "What was NVIDIA's revenue last quarter?",
+    "What did NVIDIA say about export controls last quarter?",
+    "How did NVIDIA's Data Center revenue change in its latest 10-Q?",
+])  # fmt: skip
+def test_last_quarter_alone_means_the_newest_one(two_quarters, question):
+    assert [str(f.period_end) for f in resolve(question, two_quarters).filings] == ["2026-07-26"]

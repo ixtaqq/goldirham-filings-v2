@@ -4,7 +4,7 @@ Ask about a company's SEC filings and get a short answer in which every sentence
 
 It runs on free hosted services only. It has no local model, and no code path that can make a paid call.
 
-**Status: tested on 11 saved filings, with live answers from a free model, not deployed.** The release test hasn't been run. See [what is left](docs/runbook.md#what-is-left).
+**Status: 96 filings from 12 companies are loaded, and a free model has answered test questions. Not deployed.** The release test hasn't been run. See [what is left](docs/runbook.md#what-is-left).
 
 ## What it does
 

@@ -337,12 +337,13 @@ def answer_events(
 
 def _changes_only(base: AnswerResult, link: ComparisonLink, error: FilingsError) -> AnswerResult:
     """Code has already found every change, so a missing model only costs the summary."""
-    paragraphs = "paragraph" if link.edited == 1 else "paragraphs"
+    reworded = "paragraph was" if link.edited == 1 else "paragraphs were"
+    added, removed = ("is" if n == 1 else "are" for n in (link.added, link.removed))
     return base.model_copy(update={
         "status": "changes",
         "resets_at": error.resets_at if isinstance(error, QuotaSpent) else None,
-        "message": f"In {link.section}, {link.edited} {paragraphs} were reworded, {link.added} are"
-        f" new and {link.removed} are gone. The biggest changes come first.",
+        "message": f"In {link.section}, {link.edited} {reworded} reworded, {link.added} {added}"
+        f" new and {link.removed} {removed} gone. The biggest changes come first.",
     })  # fmt: skip
 
 
