@@ -19,7 +19,7 @@ def test_its_shares_stay_inside_the_free_allowance():
 
 def test_it_uses_development_questions_and_never_the_release_set():
     root = Path(__file__).parents[1]
-    assert prep.QUESTIONS.name == "dev-v1.jsonl"
+    assert prep.QUESTIONS.name == "dev-v2.jsonl"
     release = {q.id for q in ev.load_questions(root / "evals/heldout-v2.jsonl")}
     assert not release & {q.id for q in ev.load_questions(root / prep.QUESTIONS)}
 

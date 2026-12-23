@@ -145,6 +145,8 @@ class RetrievalRow(BaseModel):
     recall_at_8: float
     reciprocal_rank: float
     scope: str
+    # An accepted source is in a filing that the question didn't lead to.
+    wrong_filing: bool
 
 
 SearchFn = Callable[[str, Scope], list[Passage]]
@@ -170,6 +172,9 @@ def score_retrieval(
         rows.append(RetrievalRow(
             id=question.id, type=question.type, recall_at_10=mean(hits), recall_at_8=mean(near),
             reciprocal_rank=1 / first if first else 0.0, scope=scope.label if scope.filings else "",
+            wrong_filing=any(
+                not {s.accession for s in places} & set(scope.accessions) for places in wanted
+            ),
         ))  # fmt: skip
     kinds: dict[str, list[float]] = defaultdict(list)
     for row in rows:

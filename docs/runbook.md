@@ -62,4 +62,5 @@ The website uses `website`, which can't change filings. The daily job uses `load
 | `npm test --prefix web` | The website on desktop and phone, with the API and site running. Start the API with `OPENROUTER_API_KEY` empty, or the tests spend real quota |
 | `uv run filings prepare` | Before release: a day's indexing and model testing within the free allowance |
 | `uv run filings eval check --questions evals/heldout-v2.jsonl` | Whether every source of the release questions is still in the filings |
-| `uv run filings eval retrieval` | Search quality on the current database |
+| `uv run filings eval retrieval --words` | Search quality on every loaded filing, by words only. It asks no model, so it's free |
+| `uv run filings eval retrieval` | The same with search by meaning, once passages are ready for it. Each new question spends one free request |

@@ -11,7 +11,7 @@ from filings.ai.gateway import Gateway
 from filings.db import Conn
 from filings.embed import embed_pending
 
-QUESTIONS = Path("evals/dev-v1.jsonl")
+QUESTIONS = Path("evals/dev-v2.jsonl")
 RUNS = Path("evals/runs")
 COUNT = 20
 SHARES = {"live_share": 0.1, "mcp_share": 0.0, "ingest_share": 0.4, "eval_share": 0.5}

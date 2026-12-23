@@ -2,7 +2,8 @@
 
 | File | What it is |
 | --- | --- |
-| `dev-v1.jsonl` | 68 questions from v1. Use these for tuning |
+| `dev-v2.jsonl` | 68 practice questions. Use these for tuning and for comparing models |
+| `dev-v1.jsonl` | The same questions as v1 worded them. 18 say "latest" and no longer point to their source. Kept for the CI check, which has saved vectors for this wording |
 | `seen-v1-heldout.jsonl` | v1's 25 test questions. Already seen, so only for reference |
 | `heldout-v2.jsonl` | The 60 release questions. Run once, at release, and never tuned on |
 | `review.html` | The page where the owner checks them |
