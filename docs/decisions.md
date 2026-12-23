@@ -2,6 +2,10 @@
 
 Newest first. Search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-23: Prepare all passages first, compare the models later
+
+The daily task used to share the free allowance between preparing passages and comparing models. The comparison is only fair on one version of the code, and Phase 2 of the improvements changes the prompts and checks, so early runs would have been thrown away. The task now spends 45 of the 50 requests on passages. They should be ready in about six days instead of twelve, and the comparison then runs on finished code with search by meaning.
+
 ## 2026-12-23: Name the quarter in the practice questions
 
 Eighteen practice questions said "most recent" or "latest". Four companies have filed again since they were written, so nine of them now searched the wrong filing and three more searched an extra one. The other six would have broken at the next filing. `evals/dev-v2.jsonl` is the same 68 questions with the report named in those 18. Only the wording changed: the accepted quotes and answers are the same.
