@@ -95,12 +95,12 @@
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .cover .chip {
-  border-color: #9a819c;
+  border-color: #7f96bd;
 }
 .chip[aria-pressed="true"] {
   background: var(--on-cover);
   border-color: var(--on-cover);
-  color: #38203a;
+  color: #0f2447;
 }
 .picks {
   display: grid;

@@ -5,35 +5,35 @@
    and nothing else, so a reader learns it once. */
 :root {
   color-scheme: light;
-  --cover: #38203a;
-  --cover-line: #6b4f6d;
+  --cover: #0f2447;
+  --cover-line: #4a6491;
   --on-cover: #ffffff;
-  --on-cover-soft: #d9c8d9;
+  --on-cover-soft: #c5d2e8;
   --field: #ffffff;
-  --field-ink: #23152a;
-  --field-soft: #6a5e70;
-  --desk: #eeecf0;
-  --panel: #f8f7f9;
-  --ink: #23152a;
-  --soft: #5f5367;
-  --line: #d2ccd6;
-  --edge: #85798c; /* 3:1 on the desk, for the outline of a control */
-  --act: #6a2f6b;
-  --act-over: #512152;
+  --field-ink: #101c33;
+  --field-soft: #56627a;
+  --desk: #eaeef4;
+  --panel: #f6f8fb;
+  --ink: #101c33;
+  --soft: #4d5a72;
+  --line: #cbd3df;
+  --edge: #6f7d96; /* 3:1 on the desk, for the outline of a control */
+  --act: #1d4ea8;
+  --act-over: #153b82;
   --on-act: #ffffff;
   --paper: #ffffff;
-  --paper-edge: #dcd6df;
-  --print: #1c1a1d;
-  --print-soft: #69636d;
+  --paper-edge: #d6dde7;
+  --print: #17191d;
+  --print-soft: #5f656f;
   --gold: #ffd23f;
-  --on-gold: #1c1a1d;
+  --on-gold: #17191d;
   --thread: #bd8500;
   --gone: #fbe0d8;
   --gone-ink: #86290f;
   --come: #cdebe4;
   --come-ink: #0a5046;
   --problem: #9c2f18;
-  --lift: 0 1px 1px rgb(35 21 42 / 6%), 0 18px 40px -18px rgb(35 21 42 / 35%);
+  --lift: 0 1px 1px rgb(16 28 51 / 6%), 0 18px 40px -18px rgb(16 28 51 / 35%);
 
   --gutter: clamp(1.25rem, 5vw, 4rem);
   --round: 0.625rem;
@@ -44,25 +44,25 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --cover: #2a162d;
-  --cover-line: #6b4f6d;
-  --on-cover-soft: #cbb8cc;
-  --field: #1b0f1e;
-  --field-ink: #f4eef5;
-  --field-soft: #b5a7b8;
-  --desk: #140b17;
-  --panel: #1d1221;
-  --ink: #f2ecf3;
-  --soft: #b9acbd;
-  --line: #3b2c40;
-  --edge: #8b7a91;
-  --act: #e3b7e5;
-  --act-over: #f2d5f3;
-  --on-act: #2a142d;
-  --paper: #251a2a;
-  --paper-edge: #413146;
-  --print: #f0eaf1;
-  --print-soft: #b0a4b5;
+  --cover: #0b1a35;
+  --cover-line: #4a6491;
+  --on-cover-soft: #b5c4de;
+  --field: #0a1326;
+  --field-ink: #edf2fa;
+  --field-soft: #a3b0c7;
+  --desk: #070e1c;
+  --panel: #0e182b;
+  --ink: #e9eff8;
+  --soft: #a8b5ca;
+  --line: #263653;
+  --edge: #74859f;
+  --act: #a5c5ff;
+  --act-over: #cbdeff;
+  --on-act: #0a1b3a;
+  --paper: #131f35;
+  --paper-edge: #2b3b58;
+  --print: #e8edf5;
+  --print-soft: #a0adc2;
   --thread: #f5c22b;
   --gone: #5c2618;
   --gone-ink: #ffdacd;

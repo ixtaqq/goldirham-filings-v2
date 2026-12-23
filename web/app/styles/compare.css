@@ -36,10 +36,10 @@
 .go.light {
   min-height: 3rem;
   background: var(--on-cover);
-  color: #38203a;
+  color: #0f2447;
 }
 .go.light:hover:enabled {
-  background: #f1dff2;
+  background: #dde8fb;
 }
 @media (min-width: 48rem) {
   .picker {
@@ -62,16 +62,16 @@
 }
 
 :root {
-  --c-edited: #7b3d7c;
+  --c-edited: #2c5fb8;
   --c-added: #17806f;
   --c-removed: #c04a28;
-  --c-same: #cfc8d3;
+  --c-same: #c6cedb;
 }
 :root[data-theme="dark"] {
-  --c-edited: #cf9bd1;
+  --c-edited: #8db4f5;
   --c-added: #3fb5a1;
   --c-removed: #e2795a;
-  --c-same: #4a3a50;
+  --c-same: #35445f;
 }
 .result {
   gap: clamp(1.75rem, 4vw, 2.75rem);
@@ -235,7 +235,7 @@
   background: var(--c-removed);
 }
 [data-theme="dark"] .kind {
-  color: #1c1021;
+  color: #0a1426;
 }
 .sides {
   display: grid;

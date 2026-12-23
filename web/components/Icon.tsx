@@ -25,7 +25,7 @@ export function Mark() {
   return (
     <svg viewBox="0 0 22 26" aria-hidden="true">
       <path d="M0 0h22v26H0z" fill="#fff" />
-      <path d="M4 6h14M4 20h9" stroke="#38203a" strokeWidth="2" />
+      <path d="M4 6h14M4 20h9" stroke="#0f2447" strokeWidth="2" />
       <path d="M4 10.5h14v5H4z" fill="#ffd23f" />
     </svg>
   );

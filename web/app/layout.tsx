@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   description:
     "Ask about a company's 10-K and 10-Q filings and see the exact words behind every sentence.",
 };
-export const viewport: Viewport = { themeColor: "#38203a", viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: "#0f2447", viewportFit: "cover" };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
