@@ -8,7 +8,7 @@ the filing that covers it, and a figure's length comes from its own start and en
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Literal
@@ -89,6 +89,8 @@ class Fact:
     filed: date
     # The segment or product it covers, such as "AWS". Empty for the whole company.
     part: str = ""
+    # The two longer totals a quarter was worked out from. Empty for a reported figure.
+    worked_out_from: tuple["Fact", ...] = ()
 
     @property
     def days(self) -> int | None:
@@ -129,6 +131,9 @@ class FactView(BaseModel):
     accession: str
     filed: date
     source_url: str
+    calculated: str = Field(
+        default="", description="How it was worked out, when no filing reports it. Say so"
+    )
 
 
 def parse_company_facts(cik: int, data: dict[str, Any], since: int = 2022) -> list[Fact]:
@@ -185,9 +190,54 @@ def pick(facts: Sequence[Fact], name: str, period_end: date, length: Length | No
     return sorted(chosen, key=lambda f: order[f.length])
 
 
+def single_quarter(facts: Sequence[Fact], name: str, period_end: date) -> Fact | None:
+    """The second or third quarter, from two totals that start on the same day: nine months
+    less six, or six less three. Cash flow is often reported only as such totals.
+
+    None unless both are reported under the same tag, neither was ever restated, and the
+    amount adds up over time. A balance or a figure per share doesn't."""
+    shorter: dict[Length, Length] = {"nine months": "half", "half": "quarter"}
+    for longer in pick(facts, name, period_end, None):
+        if longer.length not in shorter or longer.unit != "USD" or longer.part:
+            continue
+        alike = [
+            f for f in facts
+            if (f.concept, f.unit, f.period_start, f.part)
+            == (longer.concept, longer.unit, longer.period_start, "")
+        ]  # fmt: skip
+        whole = [f for f in alike if f.period_end == longer.period_end]
+        before = [f for f in alike if f.length == shorter[longer.length]]
+        if (
+            len({f.value for f in whole}) != 1
+            or len({(f.value, f.period_end) for f in before}) != 1
+        ):
+            continue
+        earlier = min(before, key=lambda f: f.filed)
+        value = longer.value - earlier.value
+        found = replace(
+            longer, value=value, period_start=earlier.period_end + timedelta(days=1),
+            worked_out_from=(longer, earlier),
+        )  # fmt: skip
+        if found.length == "quarter" and not (value < 0 and longer.concept.startswith("Payments")):
+            return found
+    return None
+
+
+def reported(facts: Iterable[Fact]) -> list[Fact]:
+    """The figures as filings report them: the two totals in place of a worked-out quarter."""
+    return list(dict.fromkeys(r for f in facts for r in (f.worked_out_from or (f,))))
+
+
+def how(fact: Fact) -> str:
+    """'the nine months ended September 30, 2026 less the six months ended June 30, 2026'"""
+    return " less ".join(f"the {describe_period(f)}" for f in fact.worked_out_from)
+
+
 def year_earlier(facts: Sequence[Fact], fact: Fact) -> Fact | None:
-    """The same figure for the period one year before, if a filing reports it."""
+    """The same figure for the period one year before, if filings report it."""
     then = fact.period_end - timedelta(days=364)
+    if fact.worked_out_from:
+        return single_quarter([f for f in facts if f.concept == fact.concept], fact.concept, then)
     found = pick([f for f in facts if f.concept == fact.concept], fact.concept, then, fact.length)
     return next((f for f in found if f.length == fact.length and f.unit == fact.unit), None)
 
@@ -238,6 +288,7 @@ def view(fact: Fact) -> FactView:
         period_start=fact.period_start, period_end=fact.period_end, form=fact.form,
         accession=fact.accession, filed=fact.filed,
         source_url=f"https://www.sec.gov/Archives/edgar/data/{fact.cik}/{folder}/",
+        calculated=how(fact),
     )  # fmt: skip
 
 

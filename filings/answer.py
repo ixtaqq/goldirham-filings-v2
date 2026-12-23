@@ -447,7 +447,10 @@ def describe(
         for key, group in bundle.references.items():
             if len(group) == 1:
                 view = fin.view(group[0])
-                rows.append(f"{key}: {view.company} {view.name}, {view.period}: {view.display}")
+                worked = f" (calculated by code: {view.calculated})" if view.calculated else ""
+                rows.append(
+                    f"{key}: {view.company} {view.name}, {view.period}: {view.display}{worked}"
+                )
             elif change := fin.change(*group):
                 old, new = (fin.view(f) for f in group)
                 percent = f" ({change.percent})" if change.percent else ""
@@ -521,11 +524,14 @@ def _add_changes(
 
 def _figures(held: Sequence[Fact], name: str, filing: Filing, length: Length | None) -> list[Fact]:
     """The figure a filing reports for its own period. When nobody asked for a length: the
-    quarter from a 10-Q, the year from a 10-K, or else the year to date that is reported."""
+    quarter from a 10-Q, the year from a 10-K, or else the year to date that is reported. A
+    quarter that was asked for and isn't reported is worked out from longer totals."""
     usual: Length = "year" if filing.form == "10-K" else "quarter"
     found = fin.pick(held, name, filing.period_end, length or usual)
     if not found and length is None:
         found = [f for f in fin.pick(held, name, filing.period_end, None) if f.length != "other"]
+    if not found and length == "quarter" and filing.form == "10-Q":
+        found = [f for f in [fin.single_quarter(held, name, filing.period_end)] if f]
     return found
 
 
@@ -548,7 +554,7 @@ def _other_lengths(
     filing = scope.filings[0]
     others: list[Fact] = []
     for held in (h for group in _held(conn, filing, scope.concept, asked, parts) for h in group):
-        if fin.pick(held, scope.concept, filing.period_end, scope.length):
+        if _figures(held, scope.concept, filing, scope.length):
             return []
         others += fin.pick(held, scope.concept, filing.period_end, None)
     return [fin.view(f) for f in others][:2]
@@ -673,8 +679,8 @@ def render(claim: Claim, checked: Checked, bundle: Bundle) -> ClaimView:
         quotes.append(quote_view(passage, item.start, item.end, item.text))
     return ClaimView(
         text=REFERENCE.sub(fill, claim.text), quotes=quotes,
-        facts=[fin.view(f) for f in dict.fromkeys(facts)],
-        computed=any(key.startswith("C") for key in used),
+        facts=[fin.view(f) for f in fin.reported(facts)],
+        computed=any(key.startswith("C") for key in used) or any(f.worked_out_from for f in facts),
     )  # fmt: skip
 
 
@@ -719,12 +725,21 @@ def _state(name: str, fact: Fact, before: Fact | None) -> list[ClaimView]:
     shown = view.display.removesuffix(" per share") if "per share" in name else view.display
     text = f"{owner} {view.name if view.part else name} {verb} {shown} {when}.".strip()
     claims = [ClaimView(text=text, facts=[view])]
+    if fact.worked_out_from:
+        totals = [fin.view(f) for f in fact.worked_out_from]
+        claims = [
+            ClaimView(text=f"{text} This is calculated: {view.calculated}.", facts=totals,
+                      computed=True),
+            ClaimView(text=f"It covers only what the filings tag as \"{fact.label}\".",
+                      facts=totals),
+        ]  # fmt: skip
     if before and (change := fin.change(before, fact)):
         earlier = fin.view(before)
         percent = f", or {change.percent}" if change.percent else ""
         claims.append(ClaimView(
             text=f"That is a change of {change.difference}{percent} from {earlier.display} for the"
-            f" {earlier.period}.", facts=[earlier, view], computed=True,
+            f" {earlier.period}.", facts=[fin.view(f) for f in fin.reported([before, fact])],
+            computed=True,
         ))  # fmt: skip
     return claims
 

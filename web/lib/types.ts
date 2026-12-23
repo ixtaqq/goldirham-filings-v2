@@ -16,6 +16,7 @@ export type FactView = {
   accession: string;
   filed: string;
   source_url: string;
+  calculated: string;
 };
 
 export type QuoteView = {

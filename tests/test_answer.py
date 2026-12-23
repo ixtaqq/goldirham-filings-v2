@@ -99,7 +99,8 @@ def test_never_more_than_three_chat_calls_and_one_embedding(conn, make_gateway, 
 @pytest.mark.parametrize(("question", "status"), [
     ("What was NVIDIA's revenue in the fourth quarter of fiscal 2026?", "declined"),
     ("What was NVIDIA's revenue for the quarter ended July 28, 2019?", "declined"),
-    ("What was NVIDIA's operating cash flow for the quarter ended July 26, 2026?", "declined"),
+    ("What was NVIDIA's operating cash flow for the quarter ended July 26, 2026?", "answered"),
+    ("What was NVIDIA's operating cash flow for the quarter ended January 25, 2026?", "declined"),
     ("What was revenue last quarter?", "needs_company"),
     ("What was NVIDIA's revenue for the quarter ended July 26, 2026?", "answered"),
     ("By how much did Micron's revenue grow in fiscal 2025?", "answered"),
@@ -111,9 +112,9 @@ def test_these_never_call_a_model(conn, make_gateway, provider, question, status
 
 def test_year_to_date_figures_are_offered_never_swapped_in(conn, make_gateway):
     result = answer(conn, make_gateway(), "What was NVIDIA's operating cash flow for the quarter"
-                    " ended July 26, 2026?")  # fmt: skip
+                    " ended January 25, 2026?")  # fmt: skip
     assert result.claims == []
-    assert result.nearest_facts[0].length == "half"
+    assert result.nearest_facts[0].length == "year"
 
 
 def test_growth_is_computed_from_two_reported_figures(conn, make_gateway):

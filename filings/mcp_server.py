@@ -140,7 +140,8 @@ def get_financial_fact(
     """Reported figures with unit, period, length and source filing, for a whole company or
     for one segment or product.
 
-    Values are exactly as reported, never added up."""
+    Values are exactly as reported. The one exception is a quarter that filings only give
+    inside longer totals: `calculated` then says which two it is the difference of."""
     company = BY_TICKER.get(ticker.upper())
     if company is None:
         raise ToolError(f"{ticker} isn't covered. Covered tickers: {', '.join(BY_TICKER)}.")
@@ -155,6 +156,8 @@ def get_financial_fact(
             period_end = newest[0].period_end
         lines = _reported(conn, company, concept, part, period_end)
         found = [f for held in lines for f in fin.pick(held, concept, period_end, length)]
+        if length in (None, "quarter") and not any(f.length == "quarter" for f in found):
+            found += [f for h in lines if (f := fin.single_quarter(h, concept, period_end))]
         whose = f"{concept} for {part}" if part else concept
         note = ""
         if not found:
@@ -274,6 +277,10 @@ def _check(conn: Conn, claims: list[DraftClaim], scope: Scope) -> dict[str, obje
                 found = [
                     f for h in lines for f in fin.pick(h, concept, fact.period_end, fact.length)
                 ]
+                if not found and fact.length == "quarter":
+                    found = [
+                        f for h in lines if (f := fin.single_quarter(h, concept, fact.period_end))
+                    ]
             if found:
                 references[f"F{len(references) + 1}"] = (found[0],)
             else:
