@@ -16,6 +16,8 @@ Public skills found on GitHub, read in full and scanned for hidden or risky inst
 | test-driven-development | [obra/superpowers](https://github.com/obra/superpowers) `522986d` | Writing each test first and watching it fail. One failure showed that "What did NVIDIA say about it?" found nothing |
 | verification-before-completion | [obra/superpowers](https://github.com/obra/superpowers) `522986d` | Running each check again before saying that it passes |
 | xbrl | [maragudk/fabrik](https://github.com/maragudk/fabrik) `e59196e` | Reading tagged figures: resolve prefixes by address, keep scale apart from rounding, expect tags inside tags and the same figure twice |
+| create-readme | [github/awesome-copilot](https://github.com/github/awesome-copilot) `72b50b3` | A short front page that shows the product first |
+| github-release | [github/awesome-copilot](https://github.com/github/awesome-copilot) `72b50b3` | A change history in plain words, for users. The owner approves the version and publishes it |
 
 `postgres-hybrid-text-search` from [timescale/pg-aiguide](https://github.com/timescale/pg-aiguide) `973ba41` was read and not used. It needs a Postgres extension that it says isn't ready for production, and it suggests a model that re-sorts results, which the first version tested and rejected.
 

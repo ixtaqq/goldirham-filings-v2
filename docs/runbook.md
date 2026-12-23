@@ -23,6 +23,7 @@ These need accounts or decisions that only the owner can make.
 6. **Check the 60 release questions.** Done by the owner on 2026-12-23. If a question changes later, run `uv run filings eval review --questions evals/heldout-v2.jsonl`, open http://localhost:8765, enter your name and go through them. Choices are saved as you go. Questions marked as wrong need fixing and a second check. Only the owner does this.
 7. **Deploy.** Done on 2026-12-23. The daily and weekly GitHub jobs are switched off until their secrets are set. The daily one runs `filings purge`, which keeps the site's promise to delete questions after 30 days, so it must run by 2027-01-22. Then connect Claude to `/mcp` and try search, draft and check.
 8. **Release run,** once, with `--questions evals/heldout-v2.jsonl --limit 0`. Read each text answer next to its expected answer, since the score can't judge wording. Extra facts in an expected answer aren't required. Then update `evals/published.json`, including any missed target.
+9. **After a change to the design,** start the site and API, then run `node web/pictures.mjs` to make the link preview and the README's screenshots again.
 
 ## Deploying
 
