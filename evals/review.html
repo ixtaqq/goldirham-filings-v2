@@ -33,6 +33,8 @@ blockquote{margin:0;font-size:1rem;color:var(--soft);white-space:pre-line;overfl
 mark{background:var(--marker);color:var(--on-marker);padding:0 .1em}
 .table{font-size:.9375rem}
 .table .row{color:var(--ink);font-weight:600;margin-top:.375rem}
+.changed{border-left:4px solid var(--blue);padding-left:.75rem;margin-bottom:1rem}
+.bulk{background:var(--sheet);border-radius:8px;padding:1.25rem;margin:1rem 0}.bulk button{margin-top:.75rem}
 .do{display:flex;flex-wrap:wrap;gap:.625rem;align-items:center}
 .state{font-weight:600}.state.good{color:var(--good)}.state.bad{color:var(--bad)}
 .error{color:var(--bad)}
@@ -45,6 +47,7 @@ mark{background:var(--marker);color:var(--on-marker);padding:0 .1em}
 </div></header>
 <main>
   <p class="intro">These questions test the product once, before release. For each one, check that the marked words or figure really answer the question, and that the expected answer matches. Open the filing whenever you're unsure. Every choice is saved right away, so you can stop and come back.</p>
+  <section class="bulk" id="bulk" hidden><p id="bulktext"></p><button type="button" id="all"></button><p class="error" role="alert" id="bulkerror"></p></section>
   <div id="list"></div>
   <p class="intro" id="done" hidden>Nothing left to check.</p>
 </main>
@@ -66,8 +69,26 @@ function source(s) {
   if (s.line) return el("figure", {}, cap, el("blockquote", {className: "table"},
     ...s.head.map(h => el("p", {textContent: h})), el("p", {className: "row"}, ...marked(s.line, s.number))));
   return el("figure", {}, cap, el("blockquote", {}, "… " + s.before.trimStart(), el("mark", {textContent: s.quote}), s.after.trimEnd() + " …"),
-    ...(s.also.length ? [el("p", {className: "kind", textContent: "The filing says the same under: " + s.also.join("; ") + "."})] : []));
+    ...(s.also.length ? [el("p", {className: "kind", textContent: "The filing says the same under: " + s.also.join("; ") + "."})] : []),
+    ...s.again.map(quote => el("p", {className: "kind", textContent: "Also accepted, from the same section: “" + quote + "”"})));
 }
+const saves = [];
+const unchanged = () => saves.filter(s => !s.of.checked_by && !s.of.problem && !s.of.changed);
+let sure = false;
+function offer() {
+  const n = unchanged().length;
+  $("bulk").hidden = !n || !rows.some(r => r.changed);
+  $("bulktext").textContent = `${rows.filter(r => r.changed).length} questions changed after your review, so check those one by one. The ${n} others you haven't decided on are the same as when you reviewed them.`;
+  $("all").textContent = sure ? `Yes, I reviewed these ${n} and they are correct` : `Mark the ${n} unchanged questions as correct`;
+}
+$("all").onclick = async () => {
+  $("bulkerror").textContent = "";
+  if (!$("name").value.trim()) { $("bulkerror").textContent = "Enter your name at the top first."; $("name").focus(); return; }
+  if (!sure) { sure = true; offer(); return; }
+  $("all").disabled = true;
+  for (const save of unchanged()) if (!await save("correct", true)) { $("bulkerror").textContent = "Stopped, because one wasn't saved. Reload the page to see what was."; break; }
+  sure = false; $("all").disabled = false; offer();
+};
 function card(row) {
   const none = row.type === "unanswerable";
   const state = el("span"), error = el("p", {className: "error", role: "alert"});
@@ -79,7 +100,8 @@ function card(row) {
   const undo = el("button", {type: "button", textContent: "Undo", onclick: () => save("clear")});
   const box = el("article", {id: row.id},
     el("p", {className: "kind", textContent: `Question ${rows.indexOf(row) + 1} of ${rows.length}: ${KIND[row.type].toLowerCase()}`}), el("h2", {textContent: row.question}),
-    el("p", {className: "answer", textContent: none ? "Expected: the product says it can't answer. " + row.notes : "Expected answer: " + row.answer}),
+    el("p", {className: "answer", textContent: none ? "Expected: the product says it can't answer, because these companies' filings don't. " + row.notes : "Expected answer: " + row.answer}),
+    ...(row.changed ? [el("p", {className: "changed", textContent: "Changed after your review. " + row.changed})] : []),
     ...row.sources.map(source), el("div", {className: "do"}, right, wrong, undo, state), why, error);
   function draw() {
     const decided = row.checked_by || row.problem;
@@ -87,17 +109,19 @@ function card(row) {
     state.className = "state " + (row.checked_by ? "good" : "bad");
     state.textContent = row.checked_by ? `Checked by ${row.checked_by}, ${row.checked_at}` : row.problem ? "Problem: " + row.problem : "";
   }
-  async function save(verdict) {
+  async function save(verdict, quiet = false) {
     error.textContent = "";
-    if (verdict === "correct" && !$("name").value.trim()) { error.textContent = "Enter your name at the top first."; $("name").focus(); return; }
+    if (verdict === "correct" && !$("name").value.trim()) { error.textContent = "Enter your name at the top first."; $("name").focus(); return false; }
     try {
       const r = await fetch("/mark", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: row.id, verdict, name: $("name").value, note: note.value})});
       const got = await r.json();
       if (!r.ok) throw new Error(got.error);
       Object.assign(row, got); why.hidden = true; draw(); total();
-      if (verdict !== "clear") { const next = rows.find(x => !x.checked_by && !x.problem && rows.indexOf(x) > rows.indexOf(row)); if (next) $(next.id).scrollIntoView({block: "start"}); }
-    } catch (e) { error.textContent = e instanceof TypeError ? "Not saved. The review program has stopped, so start it again and reload this page." : "Not saved. " + e.message; }
+      if (verdict !== "clear" && !quiet) { const next = rows.find(x => !x.checked_by && !x.problem && rows.indexOf(x) > rows.indexOf(row)); if (next) $(next.id).scrollIntoView({block: "start"}); }
+    } catch (e) { error.textContent = e instanceof TypeError ? "Not saved. The review program has stopped, so start it again and reload this page." : "Not saved. " + e.message; return false; }
+    return true;
   }
+  save.of = row; saves.push(save);
   draw();
   return box;
 }
@@ -106,6 +130,7 @@ function total() {
   $("count").textContent = `${ok} of ${rows.length} checked` + (bad ? `, ${bad} with a problem` : "");
   for (const r of rows) $(r.id).hidden = $("left").checked && !!(r.checked_by || r.problem);
   $("done").hidden = ok + bad < rows.length;
+  if (!$("all").disabled) offer();
 }
 $("name").value = store.get("name");
 $("name").oninput = () => store.set("name", $("name").value);

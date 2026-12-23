@@ -144,6 +144,20 @@ def test_the_page_shows_sources_and_takes_decisions_only_from_itself(conn, quest
         server.server_close()
 
 
+def test_the_words_around_a_quote_are_whole_sentences():
+    text = ("First things. " * 40 + "THE QUOTE." + " We may borrow later." * 12
+            + " There were no borrowings under the loan. Another point.\nNext part.")  # fmt: skip
+    at = text.index("THE QUOTE.")
+    lead, rest = review.before(text, at), review.after(text, at + len("THE QUOTE."))
+    assert lead.startswith("First things.")
+    assert rest.endswith("There were no borrowings under the loan.")
+    assert review.after(
+        "Q." + " It is." * 36 + " In the U.S. Virgin Islands too. Next.", 2
+    ).endswith("too.")
+    assert review.before("Short. Q", 7) == "Short. "
+    assert review.after("Q", 1) == ""
+
+
 def test_a_figure_is_shown_under_its_own_statement():
     text = ("BALANCE SHEETS\nCash | 5 | 4\nINCOME STATEMENTS\n(In millions)\n"
             "Three Months Ended | 2026 | 2025\nNet income | $ | 96,221 | $ | 1")  # fmt: skip

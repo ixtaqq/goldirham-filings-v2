@@ -27,6 +27,7 @@ from filings.verify import find_quote
 PAGE = Path("evals/review.html")
 PORT = 8765
 AROUND = 260
+SENTENCE = re.compile(r"(?<!\b[A-Z])[.;]\s+(?=[A-Z•▪])|\n")  # "U.S. Virgin Islands" isn't an end
 TITLE = re.compile(r"(?i)statements? of|(income|cash flows?) statements|balance sheets?")
 NAMES = {
     "gross profit": r"gross (profit|margin)",
@@ -91,6 +92,19 @@ def find_row(text: str, fact: GoldFact, name: str) -> tuple[list[str], str, str]
     return None
 
 
+def before(text: str, at: int) -> str:
+    """Whole sentences leading up to the quote."""
+    start = max(0, at - AROUND)
+    ends = [m.end() for m in SENTENCE.finditer(text, max(0, start - 3 * AROUND), start + 1)]
+    return text[ends[-1] if ends else start : at]
+
+
+def after(text: str, at: int) -> str:
+    """Whole sentences following the quote. Cutting one short once hid the part that mattered."""
+    end = SENTENCE.search(text, min(len(text), at + AROUND), at + 4 * AROUND)
+    return text[at : end.start() + 1 if end else at + 4 * AROUND]
+
+
 def link(url: str, start: str, end: str = "") -> str:
     """Opens the filing on SEC's site and, in most browsers, jumps to the words."""
     parts = [encode(x, safe="").replace("-", "%2D") for x in (start, end) if x]
@@ -127,10 +141,10 @@ def page_data(conn: Conn, path: Path) -> list[Row]:
         return {
             "where": where(place.accession, place.section),
             "url": link(urls[place.accession], " ".join(split[:6]), " ".join(split[-6:])),
-            "before": text[max(0, at[0] - AROUND) : at[0]], "quote": said,
-            "after": text[at[1] : at[1] + AROUND],
+            "before": before(text, at[0]), "quote": said, "after": after(text, at[1]),
             "also": sorted({SECTION_TITLES[filings[p.accession].form][p.section]
-                            for p in place.also}),
+                            for p in place.also if p.section != place.section}),
+            "again": [p.quote for p in place.also if p.section == place.section],
         }  # fmt: skip
 
     def figure(fact: GoldFact, source: Row) -> Row:
@@ -149,8 +163,9 @@ def page_data(conn: Conn, path: Path) -> list[Row]:
         sources += [figure(fact, raw["figure"]) for fact in q.gold_facts]
         rows.append({
             "id": q.id, "type": q.type, "question": q.question, "answer": q.gold_answer,
-            "notes": raw.get("notes", ""), "sources": sources, "checked_by": q.checked_by,
-            "checked_at": q.checked_at, "problem": raw.get("problem", ""),
+            "notes": raw.get("notes", ""), "changed": raw.get("changed", ""), "sources": sources,
+            "checked_by": q.checked_by, "checked_at": q.checked_at,
+            "problem": raw.get("problem", ""),
         })  # fmt: skip
     return rows
 

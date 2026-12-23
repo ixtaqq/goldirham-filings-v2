@@ -26,4 +26,6 @@ Five of the ten without an answer ask about periods that end in 2027 or later. E
 - `uv run filings eval check --questions evals/heldout-v2.jsonl` confirms that every source is still in the loaded filings. Run it after any parser change.
 - `eval run` and `eval retrieval` refuse this set until every question is checked.
 
-`checked_by` and `checked_at` are filled in only by the owner's own click on that page. Whoever changes a question must set both back to `null`, so that it gets checked again.
+`checked_by` and `checked_at` are filled in only by the owner's own click on that page. Whoever changes a question must set both back to `null` and say what changed in `changed`, so that it gets checked again.
+
+On 2026-12-23 all 60 were reviewed from screenshots. Each expected answer was compared with the excerpt on its card. SEC's own site was consulted for only six of them (12, 23, 56, 57, 58 and 60). Eleven questions were then corrected or improved. Say this wherever the release result is published.
