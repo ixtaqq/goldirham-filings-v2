@@ -2,6 +2,12 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: Shared links show a picture, and search engines skip filing text
+
+The preview picture is a saved file, not one drawn for each visit. It needs no extra code on the server, and `web/pictures.mjs` makes it again from the running site.
+
+Search engines are asked to skip `/evidence` and comparisons. There are more than 15,000 passages, every page view uses the free database, and the SEC already publishes the text. Apps that draw link previews are allowed everywhere, so a shared passage still gets its picture.
+
 ## 2026-12-24: The weekly check can no longer pass on a saved answer
 
 The weekly job asked three questions with `filings ask`. That command reuses a saved answer when no filing has changed, so the job could pass with every model down. It also passed when an answer was refused or empty.

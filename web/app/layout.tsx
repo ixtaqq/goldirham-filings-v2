@@ -23,7 +23,12 @@ const filing = STIX_Two_Text({
   variable: "--filing",
 });
 
+// What a shared link shows. Each page's own title is used, and the picture is
+// opengraph-image.png.
 export const metadata: Metadata = {
+  metadataBase: new URL("https://goldirham-filings.vercel.app"),
+  openGraph: { siteName: "Goldirham Filings", type: "website" },
+  twitter: { card: "summary_large_image" },
   title: { default: "Goldirham Filings", template: "%s | Goldirham Filings" },
   description:
     "Ask about a company's 10-K and 10-Q filings and see the exact words behind every sentence.",
