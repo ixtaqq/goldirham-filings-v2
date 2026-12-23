@@ -1,7 +1,17 @@
-"""Scoring answers, and runs that stop and resume."""
+"""The questions themselves, scoring answers, and runs that stop and resume."""
 
+import re
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+
+from filings import cli
 from filings import evaluate as ev
 from filings.answer import answer
+from filings.resolve import resolve
+from filings.search import load_filings
+
+EVALS = Path(__file__).parent.parent / "evals"
 
 FIGURE = "What was NVIDIA's revenue for the quarter ended July 26, 2026?"
 CHANGED = "What changed in Microsoft's risk factors since last year?"
@@ -11,6 +21,63 @@ QUARTER = ev.GoldFact(ticker="NVDA", value="96221000000", period_end="2026-07-26
 
 def question(name, text, **more):
     return ev.Question(id=name, type=more.pop("type", "figure"), question=text, **more)
+
+
+def sources(asked):
+    return {g.accession for g in asked.gold_spans}
+
+
+def test_the_dated_questions_change_only_the_wording():
+    old, new = (ev.load_questions(EVALS / f"dev-{v}.jsonl") for v in ("v1", "v2"))
+    assert [q.model_copy(update={"question": ""}) for q in old] == [
+        q.model_copy(update={"question": ""}) for q in new
+    ]
+    assert sum(a.question != b.question for a, b in zip(old, new, strict=True)) == 18
+    moving = re.compile(r"\b(?:most recent|latest|newest)\b", re.I)
+    assert [q.id for q in new if moving.search(q.question)] == []
+
+
+def test_a_newer_filing_does_not_move_a_dated_question(conn):
+    """Four companies filed again after v1's questions were written, which broke nine of them."""
+    held = load_filings(conn)
+    later = [
+        replace(f, accession=f"later-{f.accession}", period_end=f.period_end + timedelta(days=364),
+                fiscal_year=(f.fiscal_year or f.period_end.year) + 1)
+        for f in held
+    ]  # fmt: skip
+    filings = sorted([*held, *later], key=lambda f: f.period_end, reverse=True)
+    known = {f.accession for f in held}
+    asked = [q for q in ev.load_questions(EVALS / "dev-v2.jsonl") if sources(q) <= known]
+    assert len([q for q in asked if q.gold_spans]) >= 39
+    assert [q.id for q in asked if not sources(q) <= set(resolve(q.question, filings).accessions)
+            ] == []  # fmt: skip
+
+
+def test_a_question_that_searches_the_wrong_filing_is_named(conn):
+    text = "What does NVIDIA say about supply in its latest 10-K?"
+    row = conn.execute(
+        "SELECT s.item, left(s.text, 80) FROM sections s WHERE accession = %s LIMIT 1",
+        ("0001045810-26-000075",),
+    ).fetchone()
+    span = ev.GoldSpan(accession="0001045810-26-000075", section=row[0], quote=row[1])
+    asked = question("q", text, type="lookup", gold_spans=[span])
+    dated = asked.model_copy(update={
+        "question": "What does NVIDIA say about supply in its 10-Q for the quarter ended"
+                    " July 26, 2026?"
+    })  # fmt: skip
+    find = ev.finder(conn)
+    assert [r.wrong_filing for r in ev.score_retrieval(conn, [asked, dated], find)[1]] == [
+        True, False,
+    ]  # fmt: skip
+
+
+def test_measuring_by_words_never_asks_a_model(conn, monkeypatch, capsys):
+    def refuse(*_):
+        raise AssertionError("a model was asked")
+
+    monkeypatch.setattr(cli, "QueryEmbedder", refuse)
+    assert cli.main(["eval", "retrieval", "--words"]) == 0
+    assert "11 filings, by words only" in capsys.readouterr().out
 
 
 def test_a_run_stops_without_a_model_and_resumes_without_asking_twice(conn, make_gateway, tmp_path):

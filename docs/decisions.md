@@ -2,6 +2,22 @@
 
 Newest first. Search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-23: Name the quarter in the practice questions
+
+Eighteen practice questions said "most recent" or "latest". Four companies have filed again since they were written, so nine of them now searched the wrong filing and three more searched an extra one. The other six would have broken at the next filing. `evals/dev-v2.jsonl` is the same 68 questions with the report named in those 18. Only the wording changed: the accepted quotes and answers are the same.
+
+| Questions, all 96 filings, words only | Questions | Recall@10 / MRR |
+| --- | --- | --- |
+| `dev-v1.jsonl`, the old wording | 59 | 0.771 / 0.576 |
+| `dev-v2.jsonl`, the quarter named | 59 | 0.884 / 0.666 |
+
+Search itself is the same in both rows. The questions became fair, so this isn't an improvement in the product, and scores on the two files can't be compared with each other. Later changes are measured on `dev-v2.jsonl`.
+
+- `uv run filings eval retrieval --words` repeats this at no cost. It names any question that leads to the wrong filing.
+- `dev-v1.jsonl` stays as it is, because the CI check has saved vectors for its exact wording.
+- `filings prepare` now compares models with the new file. No model had been compared yet.
+- `cross-company-001` is still weak: it finds one of its three sources. A date in a question is matched against every company in it, so it also searches two reports it doesn't need.
+
 ## 2026-12-23: Don't search for words that only ask
 
 "Many", "much", "according" and "report" are rare in filings, so ranking by rarity treated them as the subject of the question. They are now left out of the word search. If nothing else in the question matches, the whole question is searched, so a question that found something before still does.

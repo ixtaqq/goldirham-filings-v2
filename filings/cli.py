@@ -30,6 +30,7 @@ from filings.ingest import (
     refresh_facts,
     store_companies,
 )
+from filings.search import load_filings
 
 EXAMPLES = Path("evals/examples.json")
 SAMPLE = Path("evals/fixtures")
@@ -55,7 +56,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser("purge", help="delete saved questions older than 30 days")
     test = commands.add_parser("eval", help="measure retrieval or answers")
     test.add_argument("kind", choices=["retrieval", "run", "judge", "score", "check", "review"])
-    test.add_argument("--questions", type=Path, default=Path("evals/dev-v1.jsonl"))
+    test.add_argument("--questions", type=Path, default=Path("evals/dev-v2.jsonl"))
+    test.add_argument("--words", action="store_true", help="search by words only, with no AI")
     test.add_argument("--model", help="the one model to test, as provider:id")
     test.add_argument("--name", default="", help="names the saved run")
     test.add_argument("--limit", type=int, default=QUALIFY_QUESTIONS)
@@ -242,13 +244,16 @@ def _eval(conn: Conn, config: Settings, args: argparse.Namespace) -> int:
                            " run once, at release, so they can't be tried out before.")  # fmt: skip
     gateway = Gateway(conn, config)
     if args.kind == "retrieval":
-        embedder = QueryEmbedder(conn, gateway, "eval")
+        embedder = None if args.words else QueryEmbedder(conn, gateway, "eval")
         find = ev.finder(conn, config.embedding_model, embedder)
         score, rows = ev.score_retrieval(conn, questions, find)
+        how = "by words only" if args.words else "by words, and by meaning where it's ready"
+        print(f"{len(load_filings(conn))} filings, {how}")
         print(score.model_dump_json(indent=2))
         for row in rows:
-            if row.recall_at_10 < 1:
-                print(f"  missed {row.id}: {row.recall_at_10:.2f}, searched {row.scope[:90]}")
+            if row.recall_at_10 < 1 or row.wrong_filing:
+                missed = "wrong filing" if row.wrong_filing else "missed"
+                print(f"  {missed} {row.id}: {row.recall_at_10:.2f}, searched {row.scope[:90]}")
         return 0
     name = args.name or f"{date.today()}-{(args.model or 'ladder').replace('/', '_')}"
     path = Path("evals/runs") / f"{name.replace(':', '_')}.jsonl"
