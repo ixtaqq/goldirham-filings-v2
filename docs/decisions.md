@@ -2,6 +2,17 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: Work out a single quarter from two longer totals
+
+This replaces "When a quarter isn't reported alone, say so" below. Cash flow is often reported only for the year to date. Asked for one quarter, code now takes nine months less six, or six less three. The answer says "This is calculated", shows both reported totals with their filings, and names the tag the figure covers.
+
+- **Checked against companies' own numbers:** in 372 cases, a 10-Q of the 12 companies reports the quarter as well as the totals. Subtracting gave the same number in 347 of them and was within $2 million, which is rounding, in the other 25.
+- **What it adds:** 112 quarters, for capital expenditures, operating cash flow and share repurchases.
+- **It refuses** when either total was ever restated or is missing, when the two start on different days, use different tags or different units, and for balances and per-share figures. It also refuses a negative payment. Two real quarters are refused: Alphabet's share repurchases for the first six months of 2025 were $28,706 million when first filed and $28,306 million a year later.
+- **Not the fourth quarter.** A year less nine months isn't offered. That question is still declined, with the full year shown.
+- **It covers one tag, not a company's own wider total.** Meta's quarter to September 30, 2026 comes to $33,942 million. Meta's text says $34.91 billion, because it adds payments on finance leases. That is why the answer names the tag.
+- "In Q3 2026" now means the quarter. It used to give the nine-month figure, labelled as nine months.
+
 ## 2026-12-24: Read the figures for parts of a company from the filing itself
 
 SEC's company facts only cover whole companies, so "What was AWS revenue?" had no figure behind it. The filings do tag these numbers in their own HTML (inline XBRL). `filings/parts.py` reads them, and `part_facts` stores them apart from company figures, so one can't be picked up as the other.
@@ -197,7 +208,7 @@ A visitor gets three live answers a day. If our quota is gone or no key is set, 
 
 A question for one reported figure, or its growth over a year, is answered from XBRL by code. It is exact, instant and free. "Data Center revenue" doesn't count as plain, because the company total would be wrong.
 
-## 2026-12-23: When a quarter isn't reported alone, say so
+## 2026-12-23: When a quarter isn't reported alone, say so (replaced on 2026-12-24)
 
 10-Qs report cash flow for the year to date. Asked for the quarter, the product declines and shows the six- or nine-month figure with its label.
 

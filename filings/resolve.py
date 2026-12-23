@@ -241,6 +241,8 @@ def resolve(question: str, filings: Sequence[Filing], concept: str | None = None
     scope.topics = [t for pattern, t in TOPIC_WORDS if re.search(rf"\b(?:{pattern})\b", question,
                                                                 re.I)]  # fmt: skip
     scope.length = next((n for p, n in LENGTHS if re.search(rf"\b(?:{p})\b", question, re.I)), None)
+    if scope.length is None and (QUARTER.search(question) or QUARTER_NO_YEAR.search(question)):
+        scope.length = "quarter"  # "in Q3 2026"
     if not scope.tickers:
         scope.status = "needs_company"
         names = ", ".join(c.name for c in COMPANIES)
