@@ -14,7 +14,7 @@ These need accounts or decisions that only the owner can make.
 3. **First load:** `uv run filings migrate`, then `uv run filings ingest NVDA`. The parser has only seen saved text and small test pages, so read a few sections against the real filing before loading the rest. Done on 2026-12-23 for all 12 companies.
 4. **Search by meaning.** Cloudflare turns passages and questions into vectors. Without its key, search uses words only.
    - Make a free account at [dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up). Don't add a payment card or a paid plan. On the free plan, a used-up day gives an error, never a charge.
-   - Open **Workers AI**, choose **Use REST API**, then **Create a Workers AI API Token**, then **Create API Token**. Copy the token straight away, because it may not be shown again. The **Account ID** is on the same page.
+   - Open **Workers AI**, choose **Use REST API**, then **Create a Workers AI API Token**, then **Create API Token**. Copy the token straight away, because it may not be shown again. The **Account ID** is on the same page: 32 characters, only 0-9 and a-f. The token is longer and starts with `cf`.
    - Type both into `.env` as `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and set `CLOUDFLARE_ON_FREE_PLAN=true`. Set the same three in the API's Vercel project before visitors can search by meaning. Never paste them into a chat.
    - Run `uv run filings doctor`, then `uv run filings embed` with `INGEST_SHARE=0.9`, `LIVE_SHARE=0.1`, `MCP_SHARE=0` and `EVAL_SHARE=0`. That is up to 540 requests of 32 passages, so all 15,190 should fit in one day. It carries on where it stopped.
    - If the account ever moves to a paid plan, set `CLOUDFLARE_ON_FREE_PLAN=false` first. The code then stops calling it.

@@ -18,7 +18,7 @@ from filings.errors import PaidCallRefused, QuotaSpent, Unavailable
 ASK = [{"role": "user", "content": "hello"}]
 SCHEMA = {"type": "object"}
 CLOUDFLARE = {
-    "cloudflare_account_id": "acc", "cloudflare_api_token": "cf-key",
+    "cloudflare_account_id": "0a" * 16, "cloudflare_api_token": "cf-key",
     "cloudflare_on_free_plan": True, "embedding_model": "cloudflare:@cf/baai/bge-m3",
 }  # fmt: skip
 
@@ -91,9 +91,18 @@ def test_cloudflare_needs_the_owner_to_confirm_the_free_plan(make_gateway, provi
     provider.replies = [vectors(2)]
     assert make_gateway(**CLOUDFLARE).embed(["a", "b"], purpose="live") == [[0.1, 0.2]] * 2
     path, body, key = provider.requests[0]
-    assert path == "/client/v4/accounts/acc/ai/v1/embeddings"
+    assert path == f"/client/v4/accounts/{'0a' * 16}/ai/v1/embeddings"
     assert body == {"model": "@cf/baai/bge-m3", "input": ["a", "b"]}
     assert key == "Bearer cf-key"
+
+
+def test_a_token_in_the_account_id_setting_is_never_sent_or_shown(make_gateway, provider):
+    """The account ID is part of the address, which error messages and logs repeat."""
+    token = "cfut_" + "x" * 48
+    with pytest.raises(Unavailable, match="CLOUDFLARE_ACCOUNT_ID") as error:
+        make_gateway(**CLOUDFLARE | {"cloudflare_account_id": token}).embed(["a"], purpose="live")
+    assert token not in str(error.value)
+    assert provider.requests == []
 
 
 def test_cloudflare_never_gets_a_visitors_own_key(make_gateway, provider, conn):

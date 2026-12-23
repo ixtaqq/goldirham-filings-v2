@@ -7,6 +7,7 @@ import sys
 SHAPES = {
     "OpenRouter key": rb"sk-or-v1-[a-f0-9]{16}",
     "Groq key": rb"gsk_[A-Za-z0-9]{20}",
+    "Cloudflare token": rb"cf[a-z]{1,3}_[A-Za-z0-9]{30}",
     "Neon password": rb"npg_[A-Za-z0-9]{10}",
     "GitHub token": rb"(ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{20}",
     "private key": rb"-----BEGIN [A-Z ]*PRIVATE KEY-----",

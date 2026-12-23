@@ -240,7 +240,7 @@ def test_a_question_carries_the_instruction_its_model_was_trained_with(
 ):
     for name, start in (("@cf/baai/bge-m3", "Who"), ("@cf/qwen/qwen3-embedding-0.6b", "Instruct:")):
         model = f"cloudflare:{name}"
-        gateway = make_gateway(cloudflare_account_id="acc", cloudflare_api_token="k",
+        gateway = make_gateway(cloudflare_account_id="0a" * 16, cloudflare_api_token="k",
                                cloudflare_on_free_plan=True, embedding_model=model)  # fmt: skip
         conn.execute(
             "INSERT INTO embeddings SELECT id, %s, '[1,2]'::halfvec FROM chunks LIMIT 1", (model,)

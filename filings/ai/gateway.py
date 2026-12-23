@@ -5,6 +5,7 @@ allowance, and to a model on the configured ladder. Anything else is refused bef
 leaves this process.
 """
 
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -24,6 +25,8 @@ GROQ_FREE_MODELS = frozenset({"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen
 # Groq's free plan counts prompt and output together: 8,000 tokens a minute.
 GROQ_MAX_TOKENS = 8000
 CLOUDFLARE = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1"
+# The ID is part of the address, so anything else there, such as a token, must never be sent.
+ACCOUNT_ID = re.compile(r"[0-9a-f]{32}")
 # Embedding models covered by Workers AI's free daily allowance
 # (developers.cloudflare.com/workers-ai/platform/pricing, 2026-12-14).
 CLOUDFLARE_FREE_MODELS = frozenset({"@cf/baai/bge-m3", "@cf/qwen/qwen3-embedding-0.6b"})
@@ -217,8 +220,10 @@ class Gateway:
         if provider == "groq":
             return "" if self.visitor_key else self.config.groq_api_key.get_secret_value()
         if provider == "cloudflare":
-            token = self.config.cloudflare_api_token.get_secret_value()
-            return token if self.config.cloudflare_account_id else ""
+            account = self.config.cloudflare_account_id
+            if account and not ACCOUNT_ID.fullmatch(account):
+                raise Unavailable("CLOUDFLARE_ACCOUNT_ID isn't an account ID.")
+            return self.config.cloudflare_api_token.get_secret_value() if account else ""
         return self.visitor_key or self.config.openrouter_api_key.get_secret_value()
 
     def _reserve(self, provider: str, purpose: Purpose) -> None:
