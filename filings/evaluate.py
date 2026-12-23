@@ -9,6 +9,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import zip_longest
 from pathlib import Path
 from statistics import mean
 from typing import Any, Literal
@@ -68,6 +69,15 @@ class Question(BaseModel):
 def load_questions(path: Path) -> list[Question]:
     lines = path.read_text(encoding="utf-8").splitlines()
     return [Question.model_validate_json(line) for line in lines if line.strip()]
+
+
+def mixed(questions: Sequence[Question]) -> list[Question]:
+    """One of each type in turn, so that a short run isn't all of one kind."""
+    kinds: dict[str, list[Question]] = defaultdict(list)
+    for question in questions:
+        kinds[question.type].append(question)
+    turns = zip_longest(*kinds.values())
+    return [question for turn in turns for question in turn if question]
 
 
 @dataclass(frozen=True)

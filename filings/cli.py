@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 
 from filings import evaluate as ev
+from filings import prepare as prep
 from filings import review
 from filings.ai.catalogue import fetch_catalogue, problems
 from filings.ai.gateway import Gateway
@@ -43,6 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     add = commands.add_parser("ingest", help="index new filings and figures")
     add.add_argument("tickers", nargs="*", type=str.upper)
     commands.add_parser("embed", help="embed passages until done or out of today's quota")
+    commands.add_parser("prepare", help="before release: index and compare models, for free")
     ask = commands.add_parser("ask", help="answer one question")
     ask.add_argument("question")
     ask.add_argument("--model", help="use only this model, as provider:id")
@@ -84,6 +86,10 @@ def _run(args: argparse.Namespace, config: Settings) -> int:
             print(f"Embedded {report.done} passages in {report.requests} requests.")
             if report.stopped:
                 print(f"{report.stopped} {report.left} passages left. Run again to resume.")
+            return 0
+        if args.command == "prepare":
+            gateway = Gateway(conn, config.model_copy(update=prep.SHARES))
+            prep.prepare(conn, gateway, prep.pick(conn, ev.load_questions(prep.QUESTIONS)))
             return 0
         if args.command == "ask":
             models = [args.model] if args.model else None
@@ -247,7 +253,7 @@ def _eval(conn: Conn, config: Settings, args: argparse.Namespace) -> int:
     name = args.name or f"{date.today()}-{(args.model or 'ladder').replace('/', '_')}"
     path = Path("evals/runs") / f"{name.replace(':', '_')}.jsonl"
     if args.kind == "run":
-        chosen = questions[: args.limit] if args.limit else questions
+        chosen = ev.mixed(questions)[: args.limit] if args.limit else questions
         return 0 if ev.run_answers(conn, gateway, chosen, path, args.model) else 2
     rows_run = ev.load_run(path)
     if args.kind == "judge":

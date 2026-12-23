@@ -12,8 +12,8 @@ These need accounts or decisions that only the owner can make.
    - `SESSION_SECRET` and `PROXY_TOKEN`: two different random strings.
 2. **Check them:** `uv run filings doctor`. It also compares every company number with SEC's list.
 3. **First load:** `uv run filings migrate`, then `uv run filings ingest NVDA`. The parser has only seen saved text and small test pages, so read a few sections against the real filing before loading the rest. Done on 2026-12-23 for all 12 companies.
-4. **Embed:** `uv run filings embed`, once a day until it finishes. If it says the embedding model isn't responding, the provider is down. Try again later. At 20 requests a day and 64 passages a request, about 15,000 passages take around twelve days. Search works on words until then.
-5. **Choose models:** `uv run filings eval run --model openrouter:<id>` for each candidate, then `eval score`. Read the answers yourself, and drop any model that gives a figure for the wrong period. Put the order in `ANSWER_MODELS`.
+4. **Embed:** `uv run filings embed`, once a day until it finishes. If it says the embedding model isn't responding, the provider is down. Try again later. At 20 requests a day and 64 passages a request, about 15,000 passages take around twelve days. Search works on words until then. Until release, `uv run filings prepare` does this and step 5 together. It gives testing most of the visitors' share, since nobody visits yet, and it resumes each day. Stop using it once the site is public: visitors need that share back.
+5. **Choose models:** `uv run filings eval run --model openrouter:<id>` for each candidate, then `eval score`. `filings prepare` does the runs, saved as `evals/runs/qualify-*.jsonl`: 20 development questions of mixed types, the same ones for every model. Read the answers yourself, and drop any model that gives a figure for the wrong period. Put the order in `ANSWER_MODELS`.
 6. **Check the 60 release questions.** Done by the owner on 2026-12-23. If a question changes later, run `uv run filings eval review --questions evals/heldout-v2.jsonl`, open http://localhost:8765, enter your name and go through them. Choices are saved as you go. Questions marked as wrong need fixing and a second check. Only the owner does this.
 7. **Deploy**, then connect Claude to `/mcp` and try search, draft and check.
 8. **Release run,** once, with `--questions evals/heldout-v2.jsonl --limit 0`. Read each text answer next to its expected answer, since the score can't judge wording. Extra facts in an expected answer aren't required. Then update `evals/published.json`, including any missed target.
@@ -59,5 +59,6 @@ The website uses `website`, which can't change filings. The daily job uses `load
 | --- | --- |
 | `uv run pytest` | Everything in Python, with no live model |
 | `npm test --prefix web` | The website on desktop and phone, with the API and site running. Start the API with `OPENROUTER_API_KEY` empty, or the tests spend real quota |
+| `uv run filings prepare` | Before release: a day's indexing and model testing within the free allowance |
 | `uv run filings eval check --questions evals/heldout-v2.jsonl` | Whether every source of the release questions is still in the filings |
 | `uv run filings eval retrieval` | Search quality on the current database |
