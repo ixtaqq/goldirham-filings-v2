@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from filings import facts as fin
 from filings.ai.gateway import Gateway
+from filings.arithmetic import DOWN, UP
 from filings.changes import FilingInfo, as_passages, compare_filings, info
 from filings.companies import BY_TICKER
 from filings.config import Purpose
@@ -41,7 +42,7 @@ from filings.verify import (
     without_absence,
 )
 
-PROMPT_VERSION = "answer.v2"
+PROMPT_VERSION = "answer.v3"
 PROMPT = Path(__file__).parent.parent / "prompts" / f"{PROMPT_VERSION}.txt"
 MAX_CHAT_CALLS = 3
 MAX_QUESTION = 500
@@ -75,10 +76,16 @@ class DraftQuote(_Strict):
     quote: str
 
 
+class DraftCalculation(_Strict):
+    earlier: str = Field(description="The number in the earlier filing's quote, copied exactly")
+    later: str = Field(description="The number in the later filing's quote, copied exactly")
+
+
 class DraftClaim(_Strict):
     text: str
     fact_ids: list[str]
     evidence: list[DraftQuote]
+    calculations: list[DraftCalculation] = Field(default_factory=list)
 
 
 class Draft(_Strict):
@@ -89,14 +96,17 @@ class Draft(_Strict):
 
 
 def strict_expand(schema: dict[str, Any]) -> dict[str, Any]:
-    """Write references out in full, which more free providers accept."""
+    """Write references out in full and require every field, as free providers expect."""
     definitions = schema.pop("$defs", {})
 
     def expand(node: Any) -> Any:
         if isinstance(node, dict):
             if "$ref" in node:
                 return expand(definitions[node["$ref"].rsplit("/", 1)[1]])
-            return {k: expand(v) for k, v in node.items() if k != "title" or not isinstance(v, str)}
+            full = {k: expand(v) for k, v in node.items() if k != "title" or not isinstance(v, str)}
+            if "properties" in full:
+                full["required"] = list(full["properties"])
+            return full
         return [expand(v) for v in node] if isinstance(node, list) else node
 
     expanded: dict[str, Any] = expand(schema)
@@ -399,7 +409,8 @@ class _Writer:
         if half:
             note += (
                 "The comparison only covers one filing. Add one claim that says what the other"
-                " filing says, with a quote from it. Don't work out a difference yourself. "
+                " filing says, with a quote from it. Don't work out a difference yourself. Use"
+                " calculations if you quote a number from each filing. "
             )
         note += 'Set action to "answer".'
         first = self.model
@@ -643,7 +654,8 @@ def _split(
         quotes = tuple(Quote(q.passage_id, q.quote) for q in item.evidence)
         # A figure listed but not written in a quoted claim supports nothing. Leaving it out
         # keeps unrelated proof off the page, and the quotes must still pass every check.
-        claim = Claim(item.text.strip(), quotes, () if quotes else tuple(item.fact_ids))
+        claim = Claim(item.text.strip(), quotes, () if quotes else tuple(item.fact_ids),
+                      tuple((c.earlier, c.later) for c in item.calculations))  # fmt: skip
         if says_absent(claim, evidence):
             rest = without_absence(claim)
             if rest is None:
@@ -662,6 +674,8 @@ def render(claim: Claim, checked: Checked, bundle: Bundle) -> ClaimView:
     """Put the real figures into the sentence and link each quote to its place."""
 
     def fill(match: re.Match[str]) -> str:
+        if worked := checked.worked.get(match[1]):
+            return worked.shown(signed=not (UP.search(claim.text) or DOWN.search(claim.text)))
         group = bundle.references[match[1]]
         if len(group) == 1:
             view = fin.view(group[0])
@@ -674,16 +688,22 @@ def render(claim: Claim, checked: Checked, bundle: Bundle) -> ClaimView:
             return ""
         return f"{change.difference} ({change.percent})" if change.percent else change.difference
 
-    used = list(dict.fromkeys([*REFERENCE.findall(claim.text), *claim.references]))
+    used = [
+        key for key in dict.fromkeys([*REFERENCE.findall(claim.text), *claim.references])
+        if key not in checked.worked
+    ]  # fmt: skip
     facts = [f for key in used for f in bundle.references[key]]
     quotes = []
     for item in checked.located:
         passage = bundle.passages[item.passage_id]
         quotes.append(quote_view(passage, item.start, item.end, item.text))
+    text = REFERENCE.sub(fill, claim.text)
+    for worked in checked.worked.values():
+        text += f" This is calculated: {worked.how}."
     return ClaimView(
-        text=REFERENCE.sub(fill, claim.text), quotes=quotes,
-        facts=[fin.view(f) for f in fin.reported(facts)],
-        computed=any(key.startswith("C") for key in used) or any(f.worked_out_from for f in facts),
+        text=text, quotes=quotes, facts=[fin.view(f) for f in fin.reported(facts)],
+        computed=bool(checked.worked) or any(key.startswith("C") for key in used)
+        or any(f.worked_out_from for f in facts),
     )  # fmt: skip
 
 

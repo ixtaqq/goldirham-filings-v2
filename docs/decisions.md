@@ -2,6 +2,23 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: Code works out the change between two quoted numbers
+
+In a practice run a model wrote "an increase of 200 employees" by subtracting two headcounts itself. That was right, and still refused, because a model's arithmetic can't be trusted. Now the model points at the two numbers it quoted and code subtracts them. The answer says "This is calculated: 6,200 less 6,000" and shows both quotes.
+
+Code refuses unless both numbers:
+
+- are stated in a sentence, not a table, that has no other number like them;
+- come from an earlier and a later filing of the same company;
+- have the same unit, cover the same length of time, and belong to their own filing's period;
+- sit in sentences that say nearly the same thing, both naming what the claim is about.
+
+It also refuses limits ("over 5,000"), forecasts, numbers that are changes already, a claim that has the direction wrong, and changes of five times or more. KLA's ten-for-one share split would otherwise read as a 900% rise.
+
+**How the rules were tested:** every sentence in each filing against every sentence in the company's next filing and the one a year later, for all 96 filings, with the claim worded as leniently as possible. The first version accepted 6,090 pairs, many of them wrong, such as note numbers. The final one accepts about 650, nearly all the same sentence with a new number. All accepted pairs whose wording differs were read. About 5 of the 65 or so compare different things, such as two separate losses. In real use the claim must also name what is counted, in words both sentences contain.
+
+**Not measured:** how often the free models use it. The day's free allowance was spent, so no model has seen the new prompt (`answer.v3`) yet.
+
 ## 2026-12-24: Understand more plain questions, but still only plain ones
 
 A question is plain only when every word in it is explained. More words now are:
