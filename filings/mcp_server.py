@@ -145,7 +145,7 @@ def get_financial_fact(
     company = BY_TICKER.get(ticker.upper())
     if company is None:
         raise ToolError(f"{ticker} isn't covered. Covered tickers: {', '.join(BY_TICKER)}.")
-    concept = fin.name_concept(name)
+    concept = _concept(name)
     if concept is None:
         raise ToolError(f"Use one of these names: {', '.join(fin.CONCEPTS)}.")
     with _session() as conn:
@@ -157,7 +157,7 @@ def get_financial_fact(
         lines = _reported(conn, company, concept, part, period_end)
         found = [f for held in lines for f in fin.pick(held, concept, period_end, length)]
         if length in (None, "quarter") and not any(f.length == "quarter" for f in found):
-            found += [f for h in lines if (f := fin.single_quarter(h, concept, period_end))]
+            found += [f for h in lines if (f := fin.work_out(h, concept, period_end, "quarter"))]
         whose = f"{concept} for {part}" if part else concept
         note = ""
         if not found:
@@ -173,12 +173,17 @@ def get_financial_fact(
         return FactResult(facts=[fin.view(f) for f in found], note=note)
 
 
+def _concept(name: str) -> str | None:
+    """The figure asked for. The longer names come first: "sales and marketing" isn't sales."""
+    return fin.name_concept(name, [*fin.PLAIN_WORDS, *fin.CONCEPT_WORDS])
+
+
 def _reported(
     conn: Conn, company: Company, concept: str, part: str, period_end: date
 ) -> list[list[fin.Fact]]:
     """Figures to pick from: the whole company's, or a part's from the filing for that period."""
     if not part:
-        return [fin.load_facts(conn, company.cik, fin.CONCEPTS[concept])]
+        return [fin.load_facts(conn, company.cik, fin.tags(concept))]
     held = load_parts(conn, [
         f.accession for f in load_filings(conn)
         if f.ticker == company.ticker and abs((f.period_end - period_end).days) <= 7
@@ -270,17 +275,18 @@ def _check(conn: Conn, claims: list[DraftClaim], scope: Scope) -> dict[str, obje
         missing = []
         for fact in claim.facts:
             company = BY_TICKER.get(fact.ticker.upper())
-            concept = fin.name_concept(fact.name)
+            concept = _concept(fact.name)
             found: list[fin.Fact] = []
             if company and concept:
                 lines = _reported(conn, company, concept, fact.part, fact.period_end)
                 found = [
                     f for h in lines for f in fin.pick(h, concept, fact.period_end, fact.length)
                 ]
-                if not found and fact.length == "quarter":
+                if not found:
                     found = [
-                        f for h in lines if (f := fin.single_quarter(h, concept, fact.period_end))
-                    ]
+                        f for h in lines
+                        if (f := fin.work_out(h, concept, fact.period_end, fact.length))
+                    ]  # fmt: skip
             if found:
                 references[f"F{len(references) + 1}"] = (found[0],)
             else:

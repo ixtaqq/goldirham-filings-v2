@@ -47,7 +47,31 @@ CONCEPTS: dict[str, tuple[str, ...]] = {
     "inventory": ("InventoryNet",),
     "long-term debt": ("LongTermDebtNoncurrent", "LongTermDebt"),
     "income tax expense": ("IncomeTaxExpenseBenefit",),
+    "income before income taxes": (
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFrom"
+        "EquityMethodInvestments",
+    ),
+    "interest expense": ("InterestExpenseNonoperating", "InterestExpense"),
+    "selling, general and administrative expense": ("SellingGeneralAndAdministrativeExpense",),
+    "sales and marketing expense": ("SellingAndMarketingExpense",),
+    "general and administrative expense": ("GeneralAndAdministrativeExpense",),
+    "stock-based compensation expense": ("ShareBasedCompensation",),
+    "dividends per share": ("CommonStockDividendsPerShareDeclared",),
+    "dividends paid": ("PaymentsOfDividends", "PaymentsOfDividendsCommonStock"),
+    "accounts receivable": ("AccountsReceivableNetCurrent",),
+    "accounts payable": ("AccountsPayableCurrent",),
+    "current assets": ("AssetsCurrent",),
+    "current liabilities": ("LiabilitiesCurrent",),
+    "goodwill": ("Goodwill",),
+    "cash and short-term investments": ("CashCashEquivalentsAndShortTermInvestments",),
 }  # fmt: skip
+# Balance sheets name this line in three ways. Each counts only investments held as current.
+SHORT_TERM = {
+    "ShortTermInvestments": "short-term investments",
+    "MarketableSecuritiesCurrent": "marketable securities",
+    "AvailableForSaleSecuritiesDebtSecuritiesCurrent": "short-term investments",
+}
 CONCEPT_WORDS: tuple[tuple[str, str], ...] = (
     (r"cost of (?:revenue|sales|goods sold)", "cost of revenue"),
     (r"gross profit", "gross profit"),
@@ -70,6 +94,33 @@ CONCEPT_WORDS: tuple[tuple[str, str], ...] = (
     (r"long[- ]term debt", "long-term debt"),
     (r"income tax(?:es)?(?: expense)?", "income tax expense"),
     (r"(?:total |net )?(?:revenues?|net sales)", "revenue"),
+)  # fmt: skip
+# Names and everyday words that only count when they explain a whole question. Most appear in
+# questions about text too ("How does it account for goodwill?"), and must not narrow those.
+_INVESTED = r"(?:short[- ]term investments|marketable (?:debt )?securities)"
+PLAIN_WORDS: tuple[tuple[str, str], ...] = (
+    (rf"cash(?: and|,)? cash equivalents,?(?: and| plus)? {_INVESTED}"
+     rf"|cash(?: and| plus) {_INVESTED}", "cash and short-term investments"),
+    (r"(?:income|earnings|profit) before (?:income )?tax(?:es)?|pre-?tax (?:income|profit)",
+     "income before income taxes"),
+    (r"interest expenses?", "interest expense"),
+    (r"(?:selling|marketing), general(?:,)? and administrative(?: (?:expenses?|costs?))?|sg&a",
+     "selling, general and administrative expense"),
+    (r"(?:sales|selling) and marketing(?: (?:expenses?|costs?))?", "sales and marketing expense"),
+    (r"general and administrative(?: (?:expenses?|costs?))?",
+     "general and administrative expense"),
+    (r"(?:stock|share)[- ]based compensation(?: (?:expenses?|costs?))?",
+     "stock-based compensation expense"),
+    (r"dividends?(?: declared)? per share", "dividends per share"),
+    (r"dividends paid|dividend payments", "dividends paid"),
+    (r"accounts receivable", "accounts receivable"),
+    (r"accounts payable", "accounts payable"),
+    (r"(?:total )?current assets", "current assets"),
+    (r"(?:total )?current liabilities", "current liabilities"),
+    (r"goodwill", "goodwill"),
+    (r"operating loss(?:es)?", "operating income"),
+    (r"net loss(?:es)?|profits?", "net income"),
+    (r"sales", "revenue"),
 )  # fmt: skip
 
 
@@ -163,9 +214,16 @@ def own_period_ends(facts: Iterable[Fact]) -> dict[str, date]:
     return {accession: c.most_common(1)[0][0] for accession, c in counts.items()}
 
 
-def name_concept(text: str) -> str | None:
+def tags(name: str) -> list[str]:
+    """Every tag needed to find a figure, or to add it up."""
+    pieces = [CONCEPTS["cash and cash equivalents"][0], *SHORT_TERM]
+    added = pieces if name == "cash and short-term investments" else []
+    return [*CONCEPTS.get(name.lower(), (name,)), *added]
+
+
+def name_concept(text: str, words: Sequence[tuple[str, str]] = CONCEPT_WORDS) -> str | None:
     """The figure a phrase names, if it is one we know."""
-    for pattern, name in CONCEPT_WORDS:
+    for pattern, name in words:
         if re.search(rf"\b(?:{pattern})(?!\w)", text, re.I):
             return name
     return None
@@ -223,6 +281,33 @@ def single_quarter(facts: Sequence[Fact], name: str, period_end: date) -> Fact |
     return None
 
 
+def cash_and_investments(facts: Sequence[Fact], period_end: date) -> Fact | None:
+    """Cash plus short-term investments from one balance sheet, for companies that print the
+    total but don't tag it. None unless exactly one line of investments is tagged there."""
+    cash = pick(facts, "cash and cash equivalents", period_end, None)[:1]
+    held = [
+        f for f in facts
+        if cash and f.concept in SHORT_TERM and f.unit == cash[0].unit and f.period_start is None
+        and (f.accession, f.period_end) == (cash[0].accession, cash[0].period_end)
+    ]  # fmt: skip
+    if len(held) != 1:
+        return None
+    return replace(
+        cash[0], concept=CONCEPTS["cash and short-term investments"][0],
+        label="cash and short-term investments", value=cash[0].value + held[0].value,
+        worked_out_from=(cash[0], held[0]),
+    )  # fmt: skip
+
+
+def work_out(
+    facts: Sequence[Fact], name: str, period_end: date, length: Length | None
+) -> Fact | None:
+    """A figure no filing reports, from two that it does. None when it can't be done safely."""
+    if name == "cash and short-term investments":
+        return cash_and_investments(facts, period_end)
+    return single_quarter(facts, name, period_end) if length == "quarter" else None
+
+
 def reported(facts: Iterable[Fact]) -> list[Fact]:
     """The figures as filings report them: the two totals in place of a worked-out quarter."""
     return list(dict.fromkeys(r for f in facts for r in (f.worked_out_from or (f,))))
@@ -230,12 +315,17 @@ def reported(facts: Iterable[Fact]) -> list[Fact]:
 
 def how(fact: Fact) -> str:
     """'the nine months ended September 30, 2026 less the six months ended June 30, 2026'"""
+    if fact.worked_out_from and fact.length == "instant":
+        names = " plus ".join(view(f).name for f in fact.worked_out_from)
+        return f"{names}, both {describe_period(fact)}"
     return " less ".join(f"the {describe_period(f)}" for f in fact.worked_out_from)
 
 
 def year_earlier(facts: Sequence[Fact], fact: Fact) -> Fact | None:
     """The same figure for the period one year before, if filings report it."""
     then = fact.period_end - timedelta(days=364)
+    if fact.worked_out_from and fact.length == "instant":
+        return cash_and_investments(facts, then)
     if fact.worked_out_from:
         return single_quarter([f for f in facts if f.concept == fact.concept], fact.concept, then)
     found = pick([f for f in facts if f.concept == fact.concept], fact.concept, then, fact.length)
@@ -278,7 +368,7 @@ def _plain(value: Decimal) -> str:
 def view(fact: Fact) -> FactView:
     company = BY_CIK[fact.cik]
     names = [n for n, concepts in CONCEPTS.items() if fact.concept in concepts]
-    name = names[0] if names else fact.label
+    name = names[0] if names else SHORT_TERM.get(fact.concept, fact.label)
     folder = fact.accession.replace("-", "")
     return FactView(
         ticker=company.ticker, company=company.name, part=fact.part,

@@ -30,7 +30,7 @@ ATTRIBUTE = re.compile(r"""([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 ZERO = re.compile(r"(?:fixed-zero|zerodash|numdash)$", re.I)
 PLAIN_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?|\.\d+")
 UNITS = {"iso4217:USD": "USD"}
-KNOWN = frozenset(c for group in CONCEPTS.values() for c in group)
+KNOWN = frozenset(c for _, name in CONCEPT_WORDS for c in CONCEPTS[name])
 
 # What people call a part when the filing's own table calls it something longer.
 EVERYDAY = {

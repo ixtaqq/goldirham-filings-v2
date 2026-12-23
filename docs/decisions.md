@@ -2,6 +2,18 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: Understand more plain questions, but still only plain ones
+
+A question is plain only when every word in it is explained. More words now are:
+
+- **The site's own.** If an answer says "inventory was $X as of July 26, 2026", asking for that must work. A test asks for every known figure of the 11 saved filings in the site's own words, and none needs AI.
+- **Practice questions' wordings:** "per its 10-Q for that quarter", "how did it compare with a year earlier", "by what percentage", "go up", "hold".
+- **Everyday words:** sales, profit, net loss.
+- **13 more figures**, each with its own tag, such as stock-based compensation, current assets and dividends per share. They count only when they explain the whole question, so a question about goodwill in general is still read as before.
+- **Cash and short-term investments.** Where a company prints this total without tagging it, code adds the two lines of one balance sheet and says so. 66 of the 96 filings have both lines. In 49 of those the text gives the total too, and it matched every time. NVIDIA (since January 2026), Broadcom, Lam and KLA don't tag the second line, so they still go to AI.
+
+"As of" a date now picks the filing whose period ends that day, and no filing when none does. Among the release questions, one is now answered without AI for this reason, and two more search one filing per company instead of all. That came out of comparing which filings each question picks before and after. No release question was answered or scored, and no wording was added for them.
+
 ## 2026-12-24: Work out a single quarter from two longer totals
 
 This replaces "When a quarter isn't reported alone, say so" below. Cash flow is often reported only for the year to date. Asked for one quarter, code now takes nine months less six, or six less three. The answer says "This is calculated", shows both reported totals with their filings, and names the tag the figure covers.
