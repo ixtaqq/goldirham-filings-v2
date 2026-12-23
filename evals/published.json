@@ -1,0 +1,22 @@
+{
+  "updated": "2026-12-23",
+  "summary": "The release test hasn't been run yet. It needs 60 new questions checked by hand and live AI models. Until then, only search has been measured.",
+  "rows": [
+    { "measure": "Accepted evidence in the top 10 results", "target": "at least 85%", "result": null, "note": "The first version reached 83% on its own test." },
+    { "measure": "Unanswerable questions declined", "target": "at least 90%", "result": null, "note": "The first version declined 2 of 4." },
+    { "measure": "Answerable questions wrongly declined", "target": "at most 10%", "result": null, "note": "The first version declined 2 of 21." },
+    { "measure": "Quotes that match the accepted evidence", "target": "at least 90%", "result": null, "note": "The first version reached 61%." },
+    { "measure": "Sentences a person judges supported by their quote", "target": "at least 95%", "result": null, "note": "" },
+    { "measure": "Figures with the wrong value, period or length of time", "target": "none", "result": null, "note": "" },
+    { "measure": "Comparisons with evidence from both filings", "target": "at least 80%", "result": null, "note": "" }
+  ],
+  "retrieval": [
+    { "search": "Words and meaning", "questions": 39, "recall_at_10": 0.9274, "mrr": 0.7524 },
+    { "search": "Words only", "questions": 39, "recall_at_10": 0.9274, "mrr": 0.7221 }
+  ],
+  "limits": [
+    "Code checks that a quote is really in the filing and that numbers, dates and companies match it. It can't check that the sentence follows from the quote.",
+    "The questions used so far come from the first version and cover 5 of the 12 companies.",
+    "The new test uses different questions, so its results can't be compared directly with the first version's."
+  ]
+}

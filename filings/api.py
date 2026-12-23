@@ -36,6 +36,7 @@ from filings.visitors import (
     VERIFIER_SECONDS,
     Seal,
     Throttle,
+    give_back_live_answer,
     pkce,
     take_live_answer,
     visitor_id,
@@ -239,10 +240,13 @@ class Ask(BaseModel):
 def ask(body: Ask, conn: Db, key: VisitorKey, request: Request) -> Iterator[ServerSentEvent]:
     """Send each step as it starts, then the answer."""
     who = _who(request)
+    counted = False
 
     def count() -> None:
+        nonlocal counted
         if key is None:
             take_live_answer(conn, who, config.live_answers_per_visitor)
+            counted = True
 
     try:
         gateway = Gateway(conn, config, visitor_key=key)
@@ -251,6 +255,8 @@ def ask(body: Ask, conn: Db, key: VisitorKey, request: Request) -> Iterator[Serv
             conn, gateway, body.question, before_model=count, use_cache=key is None
         ):
             if isinstance(event, AnswerResult):
+                if counted and not gateway.sent:
+                    give_back_live_answer(conn, who)
                 yield ServerSentEvent(event="answer", data=event)
             else:
                 yield ServerSentEvent(event="stage", data=event)

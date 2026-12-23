@@ -1,6 +1,7 @@
 """The owner's command line: load, embed, ask, evaluate. Run `filings --help`."""
 
 import argparse
+import gzip
 import json
 import sys
 from collections.abc import Sequence
@@ -20,9 +21,16 @@ from filings.db import Conn, connect, migrate
 from filings.edgar import Edgar
 from filings.embed import QueryEmbedder, embed_pending
 from filings.errors import FilingsError
-from filings.ingest import check_ciks, ingest_company, store_companies
+from filings.ingest import (
+    check_ciks,
+    import_corpus,
+    ingest_company,
+    refresh_facts,
+    store_companies,
+)
 
 EXAMPLES = Path("evals/examples.json")
+SAMPLE = Path("evals/fixtures")
 QUALIFY_QUESTIONS = 20
 
 
@@ -39,6 +47,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ask.add_argument("--model", help="use only this model, as provider:id")
     commands.add_parser("coverage", help="list what is indexed")
     commands.add_parser("models", help="check that configured models are still free")
+    commands.add_parser("sample", help="load 11 saved filings, with no network or keys")
     commands.add_parser("examples", help="write the saved example answers")
     commands.add_parser("purge", help="delete saved questions older than 30 days")
     test = commands.add_parser("eval", help="measure retrieval or answers")
@@ -77,13 +86,18 @@ def _run(args: argparse.Namespace, config: Settings) -> int:
             return 0
         if args.command == "ask":
             models = [args.model] if args.model else None
-            show(answer(conn, Gateway(conn, config), args.question, models=models))
+            result = answer(conn, Gateway(conn, config), args.question, models=models)
+            show(result)
+            # The weekly job relies on this: no model answered.
+            return 2 if result.status in ("changes", "quota", "unavailable") else 0
         elif args.command == "coverage":
             found = coverage(conn, config.embedding_model)
             for company in found.companies:
                 print(f"{company.ticker:6}{len(company.filings):3} filings"
                       f"{company.passages:7} passages{company.embedded:7} embedded")  # fmt: skip
             print("\n".join(found.gaps))
+        elif args.command == "sample":
+            _sample(conn)
         elif args.command == "examples":
             return _examples(conn, config)
         elif args.command == "purge":
@@ -91,6 +105,15 @@ def _run(args: argparse.Namespace, config: Settings) -> int:
         elif args.command == "eval":
             return _eval(conn, config, args)
     return 0
+
+
+def _sample(conn: Conn) -> None:
+    """Enough real data to run everything on a new machine, and in CI."""
+    ids = import_corpus(conn, SAMPLE / "corpus.jsonl.gz")
+    facts = json.loads(gzip.decompress((SAMPLE / "facts.json.gz").read_bytes()))
+    for cik, body in facts.items():
+        refresh_facts(conn, int(cik), body)
+    print(f"Loaded {len(ids)} passages and figures for {len(facts)} companies.")
 
 
 def _doctor(config: Settings) -> int:
@@ -169,8 +192,7 @@ def _examples(conn: Conn, config: Settings) -> int:
     for question in json.loads(EXAMPLES.read_text(encoding="utf-8")):
         result = answer(conn, gateway, question, purpose="eval")
         print(f"{result.status:12} {question}")
-        shows_changes = result.comparison is not None and result.status in ("quota", "unavailable")
-        if result.status in ("answered", "partial", "declined") or shows_changes:
+        if result.status in ("answered", "partial", "declined", "changes"):
             kept.append(result)
     with conn.transaction():
         conn.execute("UPDATE answers SET is_example = false WHERE is_example")

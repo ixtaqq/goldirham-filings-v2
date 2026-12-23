@@ -48,10 +48,28 @@ def test_without_any_ai_key_the_product_still_answers_from_passages(client):
     assert result["closest"]
 
 
-def test_each_visitor_has_a_daily_limit_and_no_address_is_stored(client, conn):
+def ask_four_times(client):
     results = [events(client.post("/api/ask", json={"question": ASK}, headers=ORIGIN))[-1][1]
                for _ in range(4)]  # fmt: skip
-    assert [r["status"] for r in results] == ["unavailable"] * 3 + ["quota"]
+    return [r["status"] for r in results]
+
+
+def test_a_visitor_keeps_their_answers_when_no_model_was_asked(client):
+    assert ask_four_times(client) == ["unavailable"] * 4
+
+
+def test_each_visitor_has_a_daily_limit_and_no_address_is_stored(client, conn, monkeypatch):
+    from filings import api
+
+    class Reached(api.Gateway):
+        """A provider was asked, and failed."""
+
+        def __init__(self, *given, **named):
+            super().__init__(*given, **named)
+            self.sent = 1
+
+    monkeypatch.setattr(api, "Gateway", Reached)
+    assert ask_four_times(client) == ["unavailable"] * 3 + ["quota"]
     stored = conn.execute("SELECT who FROM rate_limits").fetchall()
     assert len(stored) == 1
     assert "testclient" not in stored[0][0]

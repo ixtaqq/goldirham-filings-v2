@@ -2,6 +2,7 @@
 
 import httpx
 import pytest
+from psycopg.errors import InsufficientPrivilege
 
 from filings.answer import PROMPT, Draft, answer, answer_events, parse_draft, strict_expand
 from filings.errors import QuotaSpent
@@ -194,3 +195,26 @@ def test_the_schema_is_strict_and_the_reply_is_checked_again():
     assert parse_draft('```json\n{"action":"answer","requests":[],"claims":[],"not_found":[]}\n```')
     with pytest.raises(ValueError, match="action"):
         parse_draft('{"action":"buy","requests":[],"claims":[],"not_found":[]}')
+
+
+def test_a_comparison_without_a_model_still_shows_what_changed(conn, make_gateway, provider):
+    result = answer(conn, make_gateway(free_requests_per_day=0),
+                    "What changed in Microsoft's risk factors since last year?")  # fmt: skip
+    assert (result.status, provider.requests) == ("changes", [])
+    assert "46 paragraphs were reworded, 17 are new" in result.message
+    assert result.resets_at is not None
+
+
+def test_the_website_role_can_answer_but_not_change_filings(conn, make_gateway, provider, cited):
+    provider.replies = [draft(claim("Data Center revenue rose 117%.", cited))]
+    gateway = make_gateway()
+    conn.execute("SET ROLE filings_app")
+    try:
+        assert answer(conn, gateway, ASK).status == "answered"
+        for table in ("filings", "sections", "chunks", "facts", "embeddings", "companies"):
+            with pytest.raises(InsufficientPrivilege), conn.transaction():
+                conn.execute(f"DELETE FROM {table}")
+    finally:
+        conn.rollback()
+        conn.execute("RESET ROLE")
+        conn.commit()  # or the next rollback would bring the role back

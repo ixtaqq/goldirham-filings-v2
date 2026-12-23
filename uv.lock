@@ -226,6 +226,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "mcp" },
+    { name = "numpy" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -237,7 +238,6 @@ dependencies = [
 dev = [
     { name = "hypothesis" },
     { name = "mypy" },
-    { name = "numpy" },
     { name = "pytest" },
     { name = "pytest-xdist" },
     { name = "ruff" },
@@ -250,6 +250,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.168" },
     { name = "httpx", specifier = ">=0.29" },
     { name = "mcp", specifier = ">=2.4,<3" },
+    { name = "numpy", specifier = ">=2" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pydantic-settings", specifier = ">=2" },
@@ -261,7 +262,6 @@ requires-dist = [
 dev = [
     { name = "hypothesis", specifier = ">=6.177" },
     { name = "mypy", specifier = ">=2.5" },
-    { name = "numpy", specifier = ">=2" },
     { name = "pytest", specifier = ">=9" },
     { name = "pytest-xdist", specifier = ">=3" },
     { name = "ruff", specifier = ">=0.17" },

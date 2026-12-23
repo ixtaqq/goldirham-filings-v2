@@ -1,5 +1,6 @@
 -- Group roles. The owner creates one login per service and grants it the matching role
 -- (docs/runbook.md). The website and MCP server can read filings but never change them.
+-- A later migration that adds a table must grant access to it here too.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'filings_app') THEN

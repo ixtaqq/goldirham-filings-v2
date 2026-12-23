@@ -39,7 +39,9 @@ PASSAGES_SMALL = 5  # what fits in Groq's free limit of 8,000 tokens a request
 MAX_REQUESTS = 3
 MAX_CLAIMS = 5
 
-Status = Literal["answered", "partial", "declined", "needs_company", "quota", "unavailable"]
+Status = Literal[
+    "answered", "partial", "declined", "needs_company", "changes", "quota", "unavailable"
+]  # fmt: skip
 Stage = Literal["finding", "reading", "checking"]
 
 
@@ -125,6 +127,9 @@ class ComparisonLink(BaseModel):
     old: str
     new: str
     section: str
+    edited: int = 0
+    added: int = 0
+    removed: int = 0
 
 
 class AnswerResult(BaseModel):
@@ -281,15 +286,18 @@ def answer_events(
             else:
                 more, failed = _split(fixed, evidence)
                 kept += [pair for pair in more if pair[0].text not in {c.text for c, _ in kept}]
-    except QuotaSpent as error:
+    except FilingsError as error:
+        if link:
+            yield _changes_only(base, link, error)
+            return
+        if not isinstance(error, QuotaSpent):
+            yield base.model_copy(update={"status": "unavailable", "message": str(error)})
+            return
         yield base.model_copy(update={
             "status": "quota", "resets_at": error.resets_at,
             "message": f"{error} These passages are the closest match, and search, figures and"
             " comparisons still work.",
         })  # fmt: skip
-        return
-    except FilingsError as error:
-        yield base.model_copy(update={"status": "unavailable", "message": str(error)})
         return
 
     claims = [render(claim, checked, bundle) for claim, checked in kept[:MAX_CLAIMS]]
@@ -309,6 +317,17 @@ def answer_events(
     if use_cache:
         _save(conn, key, result)
     yield result
+
+
+def _changes_only(base: AnswerResult, link: ComparisonLink, error: FilingsError) -> AnswerResult:
+    """Code has already found every change, so a missing model only costs the summary."""
+    paragraphs = "paragraph" if link.edited == 1 else "paragraphs"
+    return base.model_copy(update={
+        "status": "changes",
+        "resets_at": error.resets_at if isinstance(error, QuotaSpent) else None,
+        "message": f"In {link.section}, {link.edited} {paragraphs} were reworded, {link.added} are"
+        f" new and {link.removed} are gone. The biggest changes come first.",
+    })  # fmt: skip
 
 
 class _Writer:
@@ -440,7 +459,9 @@ def _add_changes(
             "edited": "Earlier wording" if side == "old" else "Later wording of the text before",
         }[change.kind]
         bundle.add_passage(passage, note, one_sided=change.kind != "edited")
-    return ComparisonLink(old=old, new=new, section=topic)
+    result = found.result
+    return ComparisonLink(old=old, new=new, section=topic, edited=result.edited,
+                          added=result.added, removed=result.removed)  # fmt: skip
 
 
 def _figures(held: Sequence[Fact], name: str, filing: Filing, length: Length | None) -> list[Fact]:

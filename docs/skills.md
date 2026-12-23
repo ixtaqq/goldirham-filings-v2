@@ -1,0 +1,15 @@
+# Agent skills used
+
+Public skills found on GitHub, read in full and scanned for hidden or risky instructions before use. They guided the work. None is copied into this repository, because two of the sources state no licence.
+
+| Skill | Source and commit | Where it was used |
+| --- | --- | --- |
+| mcp-builder | [anthropics/skills](https://github.com/anthropics/skills) `719bc4d` | Read-only annotations, output schemas, and errors that say what to do next |
+| frontend-design | [anthropics/skills](https://github.com/anthropics/skills) `719bc4d` | A design drawn from filings themselves: Times-like type for filing text, a highlighter for quotes |
+| openrouter-models | [OpenRouterTeam/skills](https://github.com/OpenRouterTeam/skills) `8df47ee` | Reading prices, features and expiry dates from the catalogue |
+| openrouter-oauth | [OpenRouterTeam/skills](https://github.com/OpenRouterTeam/skills) `8df47ee` | The sign-in flow. It keeps keys in browser storage. We use an encrypted HttpOnly cookie instead |
+| neon-postgres | [neondatabase/agent-skills](https://github.com/neondatabase/agent-skills) `e9c49e3` | Pooled address for the app, direct address for migrations |
+| fastapi | [fastapi/fastapi](https://github.com/fastapi/fastapi) `7cc661e` | Typed parameters and built-in event streams |
+| property-based-testing | [trailofbits/skills](https://github.com/trailofbits/skills) `c8b8821` | Tests for offsets, quote matching and word differences. They found one real bug |
+
+Vercel's own `vercel-services` skill was read too. See "Two Vercel projects" in [decisions](decisions.md).

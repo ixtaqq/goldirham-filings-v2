@@ -1,0 +1,62 @@
+# Runbook
+
+## What is left
+
+These need accounts or decisions that only the owner can make.
+
+1. **Keys.** Copy `.env.example` to `.env` and fill it in. Never paste keys into a chat.
+   - [OpenRouter key](https://openrouter.ai/keys). No card is needed.
+   - [Neon](https://neon.tech) project, with its pooled and direct addresses.
+   - `SEC_CONTACT`: a real name and email. SEC requires it.
+   - [Groq key](https://console.groq.com/keys), optional. Set `GROQ_HAS_NO_BILLING=true` only if the account has no payment method.
+   - `SESSION_SECRET` and `PROXY_TOKEN`: two different random strings.
+2. **Check them:** `uv run filings doctor`. It also compares every company number with SEC's list.
+3. **First load:** `uv run filings migrate`, then `uv run filings ingest NVDA`. The parser has only seen saved text and small test pages, so read a few sections against the real filing before loading the rest.
+4. **Embed:** `uv run filings embed`, once a day until it finishes. At 20 requests a day and 64 passages a request, about 12,000 passages take around ten days. Search works on words until then.
+5. **Choose models:** `uv run filings eval run --model openrouter:<id>` for each candidate, then `eval score`. Read the answers yourself, and drop any model that gives a figure for the wrong period. Put the order in `ANSWER_MODELS`.
+6. **Write the 60 release questions,** once all 12 companies are loaded. Questions written now would only cover five. Only the owner marks a question as checked, after reading the filing.
+7. **Deploy**, then connect Claude to `/mcp` and try search, draft and check.
+8. **Release run,** once, with `--questions evals/heldout-v2.jsonl --limit 0`. Then update `evals/published.json`, including any missed target.
+
+## Deploying
+
+Create two Vercel projects from this repository.
+
+| Project | Root folder | Settings |
+| --- | --- | --- |
+| API and MCP | the repository root | `DATABASE_URL` (the website's role), `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `GROQ_HAS_NO_BILLING`, `SESSION_SECRET`, `PROXY_TOKEN`, `SITE_ORIGIN`, `API_HOSTS` (its own host name) |
+| Website | `web` | `API_ORIGIN`, `PROXY_TOKEN`, `MCP_URL` |
+
+If `/mcp` answers 421, its host name is missing from `API_HOSTS`.
+
+### Database roles
+
+`filings migrate` creates two group roles. Make one login for each in Neon's SQL editor, with your own passwords:
+
+```sql
+CREATE ROLE website LOGIN PASSWORD '...' IN ROLE filings_app;
+CREATE ROLE loader LOGIN PASSWORD '...' IN ROLE filings_ingest;
+```
+
+The website uses `website`, which can't change filings. The daily job uses `loader`.
+
+### GitHub secrets
+
+`INGEST_DATABASE_URL`, `DATABASE_URL`, `OPENROUTER_API_KEY` and `SEC_CONTACT`. If you buy $10 of OpenRouter credit, set the variable `FREE_REQUESTS_PER_DAY` to 1000 here and in Vercel. Nothing else changes.
+
+## When something goes wrong
+
+| You see | Do this |
+| --- | --- |
+| An issue titled "A configured AI model needs attention" | Replace that model in `ANSWER_MODELS` after an evaluation run |
+| Every answer says the quota is used up | It resets at midnight UTC. Everything except AI answers keeps working |
+| "SEC refused the request" | Check `SEC_CONTACT` |
+| A filing is listed as one section | It has no Item headings. This is expected for some companies, such as Intel |
+
+## Tests
+
+| Command | Checks |
+| --- | --- |
+| `uv run pytest` | Everything in Python, with no live model |
+| `npm test --prefix web` | The website on desktop and phone, with the API and site running |
+| `uv run filings eval retrieval` | Search quality on the current database |

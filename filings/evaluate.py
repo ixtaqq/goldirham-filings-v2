@@ -8,6 +8,7 @@ import json
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from statistics import mean
 from typing import Any, Literal
@@ -32,12 +33,22 @@ class GoldSpan(BaseModel):
     quote: str
 
 
+class GoldFact(BaseModel):
+    """A reported figure an answer must rest on, written as `filings` reports it."""
+
+    ticker: str
+    value: str
+    period_end: str
+    length: str
+
+
 class Question(BaseModel):
     id: str
-    type: Literal["lookup", "risk", "comparison", "cross-company", "unanswerable"]
+    type: Literal["figure", "lookup", "risk", "comparison", "cross-company", "unanswerable"]
     question: str
     answerable: bool = True
     gold_spans: list[GoldSpan] = Field(default_factory=list)
+    gold_facts: list[GoldFact] = Field(default_factory=list)
     gold_answer: str = ""
     # Only the owner fills these in, by hand, after reading the filing.
     checked_by: str | None = None
@@ -176,7 +187,8 @@ def run_answers(
             )  # fmt: skip
         except QuotaSpent:
             result = None
-        if result is None or result.status in ("quota", "unavailable"):
+        # "changes" is a comparison that no model got to summarize, so it isn't an answer either.
+        if result is None or result.status in ("quota", "unavailable", "changes"):
             why = result.message if result else "The daily allowance is used up."
             say(f"Stopped at {question.id}: {why} Run again to resume.")
             return False
@@ -209,6 +221,8 @@ class AnswerScore(BaseModel):
     wrongly_declined: Rate
     citation_precision: Rate
     both_sides: Rate
+    # Answers that don't rest on every accepted figure. Read each one: the target is none.
+    wrong_figures: list[str]
     chat_calls: int
 
 
@@ -233,6 +247,7 @@ def score_answers(conn: Conn, rows: Sequence[RunRow], questions: Sequence[Questi
     unanswerable = [r for r in rows if not r.answerable]
     answerable = [r for r in rows if r.answerable]
     comparisons = [r for r in rows if r.type == "comparison" and r.answerable]
+    figures = {q.id: q.gold_facts for q in questions if q.gold_facts}
     return AnswerScore(
         declined_unanswerable=Rate(hits=sum(not r.result.claims for r in unanswerable),
                                    of=len(unanswerable)),
@@ -240,8 +255,20 @@ def score_answers(conn: Conn, rows: Sequence[RunRow], questions: Sequence[Questi
                               of=len(answerable)),
         citation_precision=Rate(hits=matching, of=len(quotes)),
         both_sides=Rate(hits=sum(_both_sides(r.result) for r in comparisons), of=len(comparisons)),
+        wrong_figures=[r.id for r in answered if not _rests_on(r.result, figures.get(r.id, []))],
         chat_calls=sum(r.result.chat_calls for r in rows),
     )  # fmt: skip
+
+
+def _rests_on(result: AnswerResult, accepted: Sequence[GoldFact]) -> bool:
+    """Value, period and length of time must all match. A right number for the wrong
+    period is wrong."""
+    cited = {
+        (f.ticker, Decimal(f.value), str(f.period_end), f.length)
+        for claim in result.claims
+        for f in claim.facts
+    }
+    return all((g.ticker, Decimal(g.value), g.period_end, g.length) in cited for g in accepted)
 
 
 def _both_sides(result: AnswerResult) -> bool:

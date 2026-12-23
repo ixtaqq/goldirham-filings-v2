@@ -1,0 +1,82 @@
+# Goldirham Filings
+
+Ask about a company's SEC filings and get a short answer in which every sentence sits beside the exact words that support it. When the filings don't contain the answer, it says so and shows the closest thing they do contain.
+
+It runs on free hosted services only. It has no local model, and no code path that can make a paid call.
+
+**Status: built and tested on 11 saved filings, not deployed.** No live AI model has answered through it yet. See [what is left](docs/runbook.md#what-is-left).
+
+## What it does
+
+| Surface | What you get |
+| --- | --- |
+| Website | Ask a question, compare two filings paragraph by paragraph, see coverage and accuracy |
+| MCP server at `/mcp` | Six read-only tools for Claude and other clients, including `check_answer`, which tests a drafted answer before you see it |
+| Command line | Loading, embedding, asking and evaluating |
+
+Some answers need no AI at all: company-wide figures, growth between two years, what changed between two filings, and "nobody filed that". The rest use free models on OpenRouter, with Groq's free plan as a second provider.
+
+## Try it on your machine
+
+You need Python 3.13 with [uv](https://docs.astral.sh/uv/), and Node 22. You don't need keys or Docker.
+
+```powershell
+uv sync
+```
+
+```powershell
+npm install --prefix tests/pg
+```
+
+```powershell
+npm install --prefix web
+```
+
+Copy `.env.example` to `.env`, and `web/.env.example` to `web/.env.local`. In `.env`, set:
+
+```
+DATABASE_URL=postgresql://postgres@127.0.0.1:5499/postgres?sslmode=disable
+```
+
+Start a small Postgres in one terminal. It keeps nothing after you close it:
+
+```powershell
+node tests/pg/server.mjs 5499
+```
+
+Load 11 saved filings in another:
+
+```powershell
+uv run filings migrate; uv run filings sample; uv run filings examples
+```
+
+Start the API and the website, each in its own terminal, then open http://localhost:3000:
+
+```powershell
+uv run uvicorn filings.api:app --port 8000
+```
+
+```powershell
+npm run dev --prefix web
+```
+
+On Windows, a project folder with a very long path can stop Python packages from loading ("The filename or extension is too long"). Set `UV_PROJECT_ENVIRONMENT` to a short folder such as `C:\venvs\filings`.
+
+## How an answer is checked
+
+Code, not a model, decides whether a sentence is shown:
+
+1. Its quote must be in the passage, word for word.
+2. Every number must be in that quote or come from a reported figure.
+3. The company, period and length of time must match the question. A nine-month total can't stand in for a quarter.
+4. A comparison needs evidence from both filings.
+
+A sentence that fails gets one repair, then it is dropped. These checks prove the quote is real and the numbers match. They can't prove the sentence follows from the quote.
+
+## More
+
+- [Runbook](docs/runbook.md): deploying, daily jobs, and what is left
+- [Decisions](docs/decisions.md): what was measured, chosen and rejected
+- [Preflight](docs/preflight.md): what was confirmed about each free service
+- [Providers](docs/providers.md): what each service receives
+- [Skills](docs/skills.md): the agent skills used to build this

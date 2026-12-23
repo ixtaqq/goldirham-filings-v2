@@ -73,6 +73,17 @@ def take_live_answer(conn: Conn, who: str, allowed: int) -> None:
         raise QuotaSpent("You've used today's free answers.", next_reset())
 
 
+def give_back_live_answer(conn: Conn, who: str) -> None:
+    """Undo take_live_answer when nothing was sent to a model."""
+    conn.execute(
+        "UPDATE rate_limits SET hits = hits - 1 WHERE bucket = 'live' AND who = %s AND hits > 0"
+        " AND window_start = (SELECT max(window_start) FROM rate_limits"
+        " WHERE bucket = 'live' AND who = %s)",
+        (who, who),
+    )
+    conn.commit()
+
+
 class Throttle:
     """Requests a minute for each address, counted in memory by each running server."""
 

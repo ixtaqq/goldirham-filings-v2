@@ -77,6 +77,8 @@ class Gateway:
         self.budget = Budget(conn, config)
         # Raw replies since the last clear(), kept so evaluations can be scored again.
         self.replies: list[str] = []
+        # Requests that left for a provider, whether or not they worked.
+        self.sent = 0
         named = [*config.answer_models, config.judge_model, config.embedding_model]
         refs = [ModelRef.parse(m) for m in named]
         self.catalogue = Catalogue(
@@ -229,6 +231,7 @@ class Gateway:
                 "require_parameters": path == "/chat/completions",
             }
         started = time.monotonic()
+        self.sent += 1
         try:
             response = self.http.post(
                 base + path,
