@@ -51,7 +51,8 @@ The website uses `website`, which can't change filings. The daily job uses `load
 | An issue titled "A configured AI model needs attention" | Replace that model in `ANSWER_MODELS` after an evaluation run |
 | Every answer says the quota is used up | It resets at midnight UTC. Everything except AI answers keeps working |
 | "SEC refused the request" | Check `SEC_CONTACT` |
-| A filing is listed as one section | It has no Item headings. This is expected for some companies, such as Intel |
+| A filing is listed as one section | It has no headings the parser knows. This is expected for Intel's 10-Ks |
+| "Package security" fails | A package has a known problem. The log names it and the version that fixes it. Update it with `uv lock --upgrade-package NAME`, or `npm update NAME` in `web` |
 
 ## Tests
 

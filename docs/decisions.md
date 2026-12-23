@@ -26,7 +26,22 @@ The last answer is kept in the browser tab, so reading a passage on another page
 | When one filing failed to load, the company's earlier filings in that run were lost too, but reported as added | Each filing is saved as soon as it is stored |
 | NVIDIA and Applied Materials print their financial statements after the last Item, so the notes would have been cited as "Exhibits" or "Summary" | They are stored under Item 8. The parser is now `v2.2` |
 
-Two limits remain. Intel's filings have no Item headings, so they are held whole and its sections can't be compared. After a 10-K, "since last quarter" compares the newest 10-Q with the last 10-Q, not with the 10-K in between.
+One limit remains. After a 10-K, "since last quarter" compares the newest 10-Q with the last 10-Q, not with the 10-K in between.
+
+## 2026-12-23: Intel's quarterly reports are split by their own titles
+
+Intel's 10-Qs have no Item headings. They use plain titles and end with an index that says which Item each title stands for. All six use the same titles in the same order, so parser `v2.3` splits them into eight sections. The first version of this project did the same.
+
+- Legal proceedings are a note inside Intel's financial statements, so they stay in that section.
+- The contents list and the forward-looking statement before the first title are left out, as they are for other companies.
+- Intel's two 10-Ks stay whole. Their parts change order from year to year, business topics are spread over many pages, and two checked release questions quote one of them as a whole. An annual and a quarterly report from Intel still can't be compared.
+- Only a 10-Q that was kept whole is read again. Migration `0004` marks every other filing as current, so their embeddings are kept.
+
+## 2026-12-23: Packages are checked for known security problems
+
+The "Package security" workflow looks up every locked Python and JavaScript package in the public advisory databases, on every push and every Monday. Dependabot suggests updates once a week, seven days after a release at the earliest. Nothing is merged by itself, and its branches don't start Vercel deployments.
+
+Every workflow now checks out the code without leaving GitHub's token on disk, where an installed package could read it. `zizmor` pointed this out.
 
 ## 2026-12-23: What the first live answers changed
 

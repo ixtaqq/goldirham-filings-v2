@@ -69,6 +69,51 @@ def test_a_filing_without_item_headings_stays_whole_and_says_so():
     assert (only.item, only.title) == ("all", "Whole filing")
 
 
+# The contents list and headings of Intel's 10-Q for the quarter ended June 27, 2026.
+OWN_TITLES = f"""Consolidated Condensed Statements of Operations | 3
+Management's Discussion and Analysis (MD&A)
+Risk Factors and Other Key Information
+Risk Factors | 41
+Exhibits | 43
+Form 10-Q Cross-Reference Index | 44
+Forward-Looking Statements
+Consolidated Condensed Statements of Operations
+{PROSE}
+Legal Proceedings
+A note about lawsuits.
+Management's Discussion and Analysis
+{PROSE}
+Risk Factors and Other Key Information
+Risk Factors
+See our 10-K.
+Quantitative and Qualitative Disclosures About Market Risk
+Unchanged.
+Controls and Procedures
+Effective.
+Issuer Purchases of Equity Securities
+None.
+Rule 10b5-1 Trading Arrangements
+None.
+Exhibits
+Form 10-Q Cross-Reference Index
+Item 1A. | Risk Factors | Page 41"""
+
+
+def test_a_10q_that_names_its_parts_is_split_by_those_names():
+    found = {s.item: s.text for s in split_sections(OWN_TITLES, "10-Q")}
+    assert list(found) == ["I-1", "I-2", "II-1A", "I-3", "I-4", "II-2", "II-5", "II-6"]
+    assert found["II-1A"] == "Risk Factors\nSee our 10-K."
+    assert found["I-1"].endswith("A note about lawsuits.")
+    assert found["I-2"].startswith("Management's Discussion and Analysis\nWe may")
+
+
+def test_named_parts_are_only_used_when_they_can_be_trusted():
+    no_index = OWN_TITLES.replace("Form 10-Q Cross-Reference Index | 44\n", "")
+    no_discussion = OWN_TITLES.replace("Analysis\n", "Analysis of results\n")
+    for text, form in ((no_index, "10-Q"), (no_discussion, "10-Q"), (OWN_TITLES, "10-K")):
+        assert [s.item for s in split_sections(text, form)] == ["all"]
+
+
 def test_fiscal_year_comes_from_the_cover_page():
     html = """<ix:nonNumeric name="dei:DocumentFiscalYearFocus" id="a">2027</ix:nonNumeric>
     <ix:nonNumeric name="dei:DocumentFiscalPeriodFocus" id="b"><span>Q2</span></ix:nonNumeric>"""

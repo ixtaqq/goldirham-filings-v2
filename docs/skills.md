@@ -11,5 +11,7 @@ Public skills found on GitHub, read in full and scanned for hidden or risky inst
 | neon-postgres | [neondatabase/agent-skills](https://github.com/neondatabase/agent-skills) `e9c49e3` | Pooled address for the app, direct address for migrations |
 | fastapi | [fastapi/fastapi](https://github.com/fastapi/fastapi) `7cc661e` | Typed parameters and built-in event streams |
 | property-based-testing | [trailofbits/skills](https://github.com/trailofbits/skills) `c8b8821` | Tests for offsets, quote matching and word differences. They found one real bug |
+| modern-python | [trailofbits/skills](https://github.com/trailofbits/skills) `bdf72dd` | `pip-audit` for known problems, the seven-day wait before updates, and `zizmor` for the workflows |
+| dependabot | [github/awesome-copilot](https://github.com/github/awesome-copilot) `9fd4597` | Grouped weekly updates across Python, JavaScript and GitHub Actions |
 
 Vercel's own `vercel-services` skill was read too. See "Two Vercel projects" in [decisions](decisions.md).

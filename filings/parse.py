@@ -14,7 +14,7 @@ from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from filings.edgar import Form
 
-PARSER_VERSION = "v2.2"
+PARSER_VERSION = "v2.3"
 WHOLE_DOCUMENT = "all"
 
 BLOCK_TAGS = frozenset(
@@ -81,6 +81,21 @@ MIN_STATEMENTS = 30_000
 # Alone on its line. The contents list repeats it with a page number.
 AUDITOR_REPORT = re.compile(
     r"^report of independent registered public accounting firm\s*$", re.I | re.M
+)
+
+# Intel's quarterly reports have no Item headings. They use these titles, in this order, and
+# end their contents list with the name of an index that maps the titles to Items. Legal
+# proceedings are a note to the statements there, so they stay in I-1.
+INDEXED_10Q = re.compile(r"^Form 10-Q Cross-Reference Index \| \d+$", re.M)
+OWN_HEADINGS: tuple[tuple[str, str], ...] = (
+    ("I-1", r"Consolidated Condensed Statements of (?:Operations|Income)"),
+    ("I-2", r"Management['’]s Discussion and Analysis"),
+    ("II-1A", r"Risk Factors"),
+    ("I-3", r"Quantitative and Qualitative Disclosures About Market Risk"),
+    ("I-4", r"Controls and Procedures"),
+    ("II-2", r"Issuer Purchases of Equity Securities"),
+    ("II-5", r"Rule 10b5-1 Trading Arrangements"),
+    ("II-6", r"Exhibits"),
 )
 
 ITEM_LINE = re.compile(r"^item\s*(\d{1,2}[a-c]?)\s*(?:[.:\-–—|]|\s|$)", re.I)
@@ -211,10 +226,36 @@ def split_sections(text: str, form: Form) -> list[Section]:
     ]
     if form == "10-K":
         sections = _with_statements(sections)
+    if _complete(sections, form):
+        return sections
+    if form == "10-Q" and _complete(sections := _split_by_own_headings(text), form):
+        return sections
+    return [Section(WHOLE_DOCUMENT, "Whole filing", text)] if text else []
+
+
+def _complete(sections: list[Section], form: Form) -> bool:
     real = {s.item for s in sections if len(s.text) >= MIN_REAL_SECTION}
-    if not all(item in real for item in REQUIRED[form]):
-        return [Section(WHOLE_DOCUMENT, "Whole filing", text)] if text else []
-    return sections
+    return all(item in real for item in REQUIRED[form])
+
+
+def _split_by_own_headings(text: str) -> list[Section]:
+    """Split a quarterly report that names its parts instead of numbering them. Each title is
+    looked for after the one before it, alone on its line, so contents lines don't match."""
+    index = INDEXED_10Q.search(text)
+    if index is None:
+        return []
+    found: list[tuple[str, int]] = []
+    position = index.end()
+    for item, title in OWN_HEADINGS:
+        if match := re.compile(rf"^{title}$", re.M).search(text, position):
+            found.append((item, match.start()))
+            position = match.end()
+    ends = [start for _, start in found[1:]] + [len(text)]
+    titles = SECTION_TITLES["10-Q"]
+    return [
+        Section(item, titles[item], text[start:end].rstrip())
+        for (item, start), end in zip(found, ends, strict=False)
+    ]
 
 
 def _with_statements(sections: list[Section]) -> list[Section]:

@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from filings import ingest
+from filings import db, ingest
 from filings.companies import BY_TICKER
 from filings.edgar import Edgar
 from filings.embed import embed_pending, pending
@@ -79,6 +79,19 @@ def test_a_rerun_changes_nothing(conn, edgar, sec, lam):
                          (lam.cik,)).fetchall()  # fmt: skip
     assert (second.added, second.unchanged, before == after) == ([], 2, True)
     assert not any("Archives" in str(r.url) for r in sec.seen)
+
+
+def test_only_whole_quarterly_reports_are_read_again_for_parser_v2_3(conn, edgar, lam):
+    ingest.ingest_company(conn, edgar, lam, say=lambda _: None)
+    conn.execute("UPDATE filings SET parser_version = 'v2.2' WHERE cik = %s", (lam.cik,))
+    conn.execute("DELETE FROM sections WHERE ordinal > 0 AND accession LIKE '1-2%-1'")
+    conn.execute("UPDATE sections SET item = 'all' WHERE accession = ANY(%s)",
+                 (["1-26-1", "1-25-1"],))  # fmt: skip
+    conn.execute("UPDATE filings SET form = '10-Q' WHERE accession = '1-26-1'")
+    conn.execute((db.MIGRATIONS / "0004_named_parts.sql").read_bytes())
+    held = dict(conn.execute("SELECT accession, parser_version FROM filings WHERE cik = %s",
+                             (lam.cik,)).fetchall())  # fmt: skip
+    assert held == {"1-26-1": "v2.2", "1-25-1": "v2.3"}
 
 
 def test_one_bad_filing_does_not_stop_the_others(conn, edgar, sec, lam):
