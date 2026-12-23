@@ -92,6 +92,7 @@ def loaded(database_url: str) -> str:
             gzip.decompress((FIXTURES / "facts.json.gz").read_bytes())
         ).items():
             ingest.refresh_facts(conn, int(cik), body)
+        ingest.import_parts(conn, FIXTURES / "parts.json.gz")
     os.environ["DATABASE_URL"] = database_url
     return database_url
 

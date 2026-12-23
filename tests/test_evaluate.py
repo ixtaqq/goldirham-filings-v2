@@ -32,7 +32,10 @@ def test_the_dated_questions_change_only_the_wording():
     assert [q.model_copy(update={"question": ""}) for q in old] == [
         q.model_copy(update={"question": ""}) for q in new
     ]
-    assert sum(a.question != b.question for a, b in zip(old, new, strict=True)) == 18
+    changed = [b.id for a, b in zip(old, new, strict=True) if a.question != b.question]
+    # 18 said "latest". The last one asked for a quarter that has since been filed.
+    assert len(changed) == 19
+    assert changed[-1] == "unanswerable-008"
     moving = re.compile(r"\b(?:most recent|latest|newest)\b", re.I)
     assert [q.id for q in new if moving.search(q.question)] == []
 

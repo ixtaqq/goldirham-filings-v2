@@ -15,6 +15,7 @@ Public skills found on GitHub, read in full and scanned for hidden or risky inst
 | dependabot | [github/awesome-copilot](https://github.com/github/awesome-copilot) `9fd4597` | Grouped weekly updates across Python, JavaScript and GitHub Actions |
 | test-driven-development | [obra/superpowers](https://github.com/obra/superpowers) `522986d` | Writing each test first and watching it fail. One failure showed that "What did NVIDIA say about it?" found nothing |
 | verification-before-completion | [obra/superpowers](https://github.com/obra/superpowers) `522986d` | Running each check again before saying that it passes |
+| xbrl | [maragudk/fabrik](https://github.com/maragudk/fabrik) `e59196e` | Reading tagged figures: resolve prefixes by address, keep scale apart from rounding, expect tags inside tags and the same figure twice |
 
 `postgres-hybrid-text-search` from [timescale/pg-aiguide](https://github.com/timescale/pg-aiguide) `973ba41` was read and not used. It needs a Postgres extension that it says isn't ready for production, and it suggests a model that re-sorts results, which the first version tested and rejected.
 

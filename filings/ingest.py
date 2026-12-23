@@ -5,6 +5,7 @@ import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,13 @@ from filings.parse import (
     html_to_text,
     split_sections,
 )
+from filings.parts import (
+    PARTS_VERSION,
+    Tagged,
+    read_names,
+    read_tagged,
+    store_parts,
+)
 
 Say = Callable[[str], None]
 
@@ -31,6 +39,7 @@ Say = Callable[[str], None]
 class Report:
     added: list[str] = field(default_factory=list)
     unchanged: int = 0
+    parts: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
 
 
@@ -87,28 +96,35 @@ def store_filing(
 def ingest_company(conn: Conn, edgar: Edgar, company: Company, say: Say = print) -> Report:
     """Index this company's newest filings and figures. One bad filing doesn't stop the rest."""
     report = Report()
-    held: dict[str, str] = {
-        row[0]: row[1]
+    held = {
+        row[0]: (row[1], row[2])
         for row in conn.execute(
-            "SELECT accession, parser_version FROM filings WHERE cik = %s", (company.cik,)
+            "SELECT accession, parser_version, parts_version FROM filings WHERE cik = %s",
+            (company.cik,),
         )
     }
     for filing in wanted(edgar.recent_filings(company.cik)):
-        if held.get(filing.accession) == PARSER_VERSION:
-            report.unchanged += 1
+        parser, reader = held.get(filing.accession, (None, None))
+        report.unchanged += parser == PARSER_VERSION
+        if (parser, reader) == (PARSER_VERSION, PARTS_VERSION):
             continue
+        name = f"{company.ticker} {filing.form} {filing.period_end}"
         try:
             html = decode(edgar.get(filing.url))
-            sections = split_sections(html_to_text(html), filing.form)
-            count = store_filing(conn, filing, fiscal_focus(html), sections)
-            conn.commit()  # so a later failure can't undo this filing
+            if parser != PARSER_VERSION:
+                sections = split_sections(html_to_text(html), filing.form)
+                count = store_filing(conn, filing, fiscal_focus(html), sections)
+                conn.commit()  # so a later failure can't undo this filing
+                report.added.append(filing.accession)
+                say(f"{name}: {len(sections)} sections, {count} passages")
+            tagged = read_tagged(html)
+            names = read_names(edgar.labels(filing, html)) if tagged else {}
+            store_parts(conn, filing.accession, tagged, names)
+            conn.commit()
+            report.parts.append(filing.accession)
         except Exception as error:  # reported by name, and the job carries on
             conn.rollback()
-            report.failed.append(f"{company.ticker} {filing.form} {filing.period_end}: {error}")
-            continue
-        report.added.append(filing.accession)
-        say(f"{company.ticker} {filing.form} {filing.period_end}: {len(sections)} sections,"
-            f" {count} passages")  # fmt: skip
+            report.failed.append(f"{name}: {error}")
     try:
         refresh_facts(conn, company.cik, edgar.company_facts(company.cik))
         conn.commit()
@@ -172,3 +188,22 @@ def import_corpus(conn: Conn, path: Path) -> list[int]:
             ids += [int(r[0]) for r in found]
     conn.commit()
     return ids
+
+
+def import_parts(conn: Conn, path: Path) -> int:
+    """Load the saved part figures of the same filings (evals/make_parts.py)."""
+    total = 0
+    for accession, rows in json.loads(gzip.decompress(path.read_bytes())).items():
+        names = {row["product"] or row["segment"]: tuple(row["names"]) for row in rows}
+        tagged = [
+            Tagged(
+                concept=row["concept"], segment=row["segment"], product=row["product"],
+                unit=row["unit"], value=Decimal(row["value"]),
+                period_start=date.fromisoformat(row["start"]) if row["start"] else None,
+                period_end=date.fromisoformat(row["end"]),
+            )
+            for row in rows
+        ]  # fmt: skip
+        total += store_parts(conn, accession, tagged, names)
+    conn.commit()
+    return total
