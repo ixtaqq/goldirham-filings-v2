@@ -1,6 +1,7 @@
 """The retrieval gate: real filings, stored vectors, v1's hand-checked quotes. No model."""
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +9,8 @@ import pytest
 
 from filings import evaluate as ev
 from filings.errors import NotFound
-from filings.search import fuse, get_passage, interleave
+from filings.resolve import resolve
+from filings.search import fuse, get_passage, interleave, keywords, load_filings, search
 
 EVALS = Path(__file__).parent.parent / "evals"
 
@@ -44,6 +46,31 @@ def test_a_broken_retriever_fails_the_gate(conn, questions):
     find = ev.finder(conn)
     score, _ = ev.score_retrieval(conn, questions, lambda q, s: find(q, s)[5:])
     assert ev.gate(score, ev.RetrievalScore(**BASELINE["keyword"])) != []
+
+
+@pytest.mark.parametrize(("question", "topic"), [
+    ("According to its 10-Q, how much inventory did Micron report?", "inventory"),
+    ("How many employees does NVIDIA say it has, per its latest 10-K?", "employees"),
+    ("Which export controls are described, mentioned or disclosed by AMD?", "export controls"),
+    ("What does Intel say about usage-based pricing and financial reporting?",
+     "usage pricing financial reporting"),
+])  # fmt: skip
+def test_words_that_only_ask_are_not_searched(question, topic):
+    """They are rare in filings, so ranking by rarity would treat them as the subject."""
+    asking = {"according", "much", "many", "report", "say", "per", "described", "mentioned",
+              "disclosed", "based"}  # fmt: skip
+    kept = set(re.findall(r"[a-z]+", keywords(question).lower()))
+    assert not kept & asking
+    assert set(topic.split()) <= kept
+
+
+@pytest.mark.parametrize("question", [
+    "What did NVIDIA say about it?",
+    "How much did NVIDIA report, and what was mentioned?",
+    "How many zebras does NVIDIA report?",
+])  # fmt: skip
+def test_a_question_with_no_topic_to_find_still_searches(conn, question):
+    assert search(conn, question, resolve(question, load_filings(conn))).passages
 
 
 def test_no_filing_is_crowded_out():

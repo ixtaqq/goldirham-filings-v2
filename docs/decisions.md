@@ -2,6 +2,19 @@
 
 Newest first. Search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-23: Don't search for words that only ask
+
+"Many", "much", "according" and "report" are rare in filings, so ranking by rarity treated them as the subject of the question. They are now left out of the word search. If nothing else in the question matches, the whole question is searched, so a question that found something before still does.
+
+| Test | Questions | Before: Recall@10 / MRR | After: Recall@10 / MRR |
+| --- | --- | --- | --- |
+| All 96 filings, words only | 59 | 0.746 / 0.541 | **0.771 / 0.576** |
+| The same, without the 18 questions whose "latest" filing has changed | 41 | 0.850 / 0.573 | **0.850 / 0.596** |
+| CI check, 11 filings, words only | 39 | 0.927 / 0.722 | **0.940 / 0.786** |
+| CI check, 11 filings, with v1's vectors | 39 | 0.927 / 0.752 | **0.940 / 0.769** |
+
+On all 96 filings five questions improved (`lookup-001`, `004`, `005`, `007` and `comparison-004`) and none got worse. The gain in Recall@10 comes from two of them, `lookup-001` and `comparison-004`, which are both among the 18. The 17 questions in v1's test split didn't change. The words were chosen by looking at these same questions, so expect a smaller gain on new ones.
+
 ## 2026-12-23: Redesign the website around the proof
 
 The reader is a first-time investor or student, on a phone. The one thing this site does that others don't is show the exact words behind each sentence, so the design is built on that.

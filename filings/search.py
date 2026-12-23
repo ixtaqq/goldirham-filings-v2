@@ -91,9 +91,19 @@ GROUP BY id, accession ORDER BY sum(rank * weight) DESC, id LIMIT %s
 """
 
 
+# Words that ask rather than name a topic. They are rare in filings, so ranking by rarity would
+# treat them as the subject. Postgres already ignores "how", "what", "did" and the like.
+ASKING = re.compile(
+    r"\b(?:many|much|according|report(?:s|ed)?|disclos\w*|says?|describe[sd]?|mention(?:s|ed)?"
+    r"|per|based)\b",
+    re.I,
+)
+
+
 def keywords(question: str) -> str:
-    """The topic, without the company names and filing words that the scope already covers."""
-    text = topic_text(question)
+    """The topic, without the words that only ask, and without the company names and filing
+    words that the scope already covers."""
+    text = ASKING.sub(" ", topic_text(question))
     for company in COMPANIES:
         for name in (company.name, company.ticker):
             text = re.sub(rf"(?<!\w){re.escape(name)}(?:['\u2019]s)?(?!\w)", " ", text)
@@ -137,8 +147,13 @@ def search(
         groups = [scope.accessions]
     sections = sections_for(scope.topics)
     ages = {} if scope.narrowed else _ages(scope.filings)
+    words = keywords(text)
+    # When the topic is nowhere in the filings, any word of the question is better than nothing.
     rankings = [
-        _rank(conn, text, vector, model, group, sections, ages) for group in groups if group
+        _rank(conn, words, vector, model, group, sections, ages)
+        or _rank(conn, text, vector, model, group, sections, ages)
+        for group in groups
+        if group
     ]
     ids = interleave(rankings)[:k]
     return SearchResult(passages=by_ids(conn, ids), mode="hybrid" if vector else "keyword")
@@ -155,7 +170,7 @@ def _ages(filings: Sequence[Filing]) -> dict[str, int]:
 
 def _rank(
     conn: Conn,
-    text: str,
+    words: str,
     vector: list[float] | None,
     model: str,
     accessions: list[str],
@@ -166,7 +181,7 @@ def _rank(
     params: list[Any] = [accessions, sections or None, sections or None]
     found: dict[int, str] = {}
     rankings: list[list[int]] = []
-    rows = conn.execute(BY_WORDS, [*params, keywords(text), CANDIDATES]).fetchall()
+    rows = conn.execute(BY_WORDS, [*params, words, CANDIDATES]).fetchall()
     found.update((int(r[0]), r[1]) for r in rows)
     rankings.append([int(r[0]) for r in rows])
     if vector:
@@ -179,7 +194,7 @@ def _rank(
         found.update((int(r[0]), r[1]) for r in rows)
         rankings.append([int(r[0]) for r in rows])
     if not any(rankings) and sections:
-        return _rank(conn, text, vector, model, accessions, [], ages)
+        return _rank(conn, words, vector, model, accessions, [], ages)
     fused = [(i, score * RECENCY ** ages.get(found[i], 0)) for i, score in fuse(rankings)]
     return [i for i, _ in sorted(fused, key=lambda pair: (-pair[1], pair[0]))]
 

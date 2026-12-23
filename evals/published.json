@@ -11,8 +11,8 @@
     { "measure": "Comparisons with evidence from both filings", "target": "at least 80%", "result": null, "note": "" }
   ],
   "retrieval": [
-    { "search": "Words and meaning", "questions": 39, "recall_at_10": 0.9274, "mrr": 0.7524 },
-    { "search": "Words only", "questions": 39, "recall_at_10": 0.9274, "mrr": 0.7221 }
+    { "search": "Words and meaning", "questions": 39, "recall_at_10": 0.9402, "mrr": 0.7687 },
+    { "search": "Words only", "questions": 39, "recall_at_10": 0.9402, "mrr": 0.7855 }
   ],
   "limits": [
     "Code checks that a quote is really in the filing and that numbers, dates and companies match it. It can't check that the sentence follows from the quote.",
