@@ -36,7 +36,7 @@ NOT_FIGURES = re.compile(
 class Figure:
     value: Decimal
     unit: str  # "", "%", "thousand", "million", ...
-    money: bool
+    currency: str  # "$", or "" when it isn't written as money
     places: int
     start: int = 0
     end: int = 0
@@ -47,7 +47,7 @@ class Figure:
 
     @property
     def kind(self) -> str:
-        return "%" if self.unit == "%" else "$" if self.money else "count"
+        return "%" if self.unit == "%" else self.currency or "count"
 
 
 def figures(text: str) -> list[Figure]:
@@ -62,7 +62,7 @@ def figures(text: str) -> list[Figure]:
         digits = match[2].replace(",", "")
         places = len(digits.partition(".")[2])
         found.append(
-            Figure(Decimal(digits), unit, bool(match[1]), places, match.start(), match.end())
+            Figure(Decimal(digits), unit, match[1] or "", places, match.start(), match.end())
         )
     return found
 
@@ -94,9 +94,9 @@ NAMES_SOMETHING = re.compile(
 )
 CHANGE_AFTER = re.compile(r"\s*(?:net\s+)?(?:change|increase|decrease|decline|reduction)\b", re.I)
 TIME = re.compile(r"[-\s]*(?:days?|weeks?|months?|years?|hours?)\b", re.I)
-# What might happen isn't what did.
+# What might happen isn't what did. "May 31" is only a month.
 MAYBE = re.compile(
-    r"\b(?:expect\w*|anticipat\w*|estimate[sd]?|may|might|could|would|will|hypothetical\w*"
+    r"\b(?:expect\w*|anticipat\w*|estimate[sd]?|(?-i:may|MAY)|might|could|would|will|hypothetical\w*"
     r"|assum\w*|plan(?:s|ned)?|intend\w*|target\w*|if|subsequent\s+to)\b",
     re.I,
 )
@@ -107,6 +107,25 @@ LIMIT = re.compile(
     re.I,
 )
 BALANCE = re.compile(rf"\b(?:as\s+of|at)\s+(?:the\s+end\b|{DATE})", re.I)
+# Broadcom writes six months as "the two fiscal quarters ended".
+SEVERAL_QUARTERS = (
+    (r"two\s+(?:fiscal\s+)?quarters", "half"),
+    (r"three\s+(?:fiscal\s+)?quarters", "nine months"),
+    (r"four\s+(?:fiscal\s+)?quarters", "year"),
+)
+# A company has this many on a day. Any other count, such as systems sold, adds up over time.
+ON_A_DAY = re.compile(
+    r"(?:\s+(?!(?:to|for|by|in|of|from|at|with|per|and|or)\b)[a-z'’-]+){0,3}?\s+(?:employees|people"
+    r"|workers|engineers|staff|customers|suppliers|countries|locations|offices|facilities|stores"
+    r"|patents|stockholders|shareholders|subscribers|users)\b",
+    re.I,
+)
+# Those who came or went are counted over time as well.
+CAME_OR_WENT = re.compile(
+    r"\b(?:hir(?:ed|ing|es?)|recruit\w*|join(?:ed|ing)|left|laid\s+off|layoffs?|terminat\w*"
+    r"|resign\w*|sold|clos(?:ed|ing|ures?)|open(?:ed|ing)|acquir\w*|issued|granted|filed)\b",
+    re.I,
+)
 # Two sentences that differ in one of these are about different amounts, however alike.
 TELLING = re.compile(
     r"\b(?:positive|negative|favorable|unfavorable|gains?|loss(?:es)?|gross|net|basic|diluted"
@@ -171,11 +190,11 @@ def _find(typed: str, quotes: Sequence[tuple[str, int, int, Passage]]) -> list[_
         return []
     found: dict[tuple[str, str, int], _Stated] = {}
     for text, start, end, passage in quotes:
-        quoted = {(f.value, f.unit, f.money) for f in figures(text)}
+        quoted = {(f.value, f.unit, f.currency) for f in figures(text)}
         for sentence in _sentences(passage, start, end):
             for f in figures(sentence):
                 same = f.value == wanted[0].value and wanted[0].unit in ("", f.unit)
-                if same and (f.value, f.unit, f.money) in quoted:
+                if same and (f.value, f.unit, f.currency) in quoted:
                     found[passage.accession, sentence, f.start] = _Stated(f, sentence, passage)
     return list(found.values())
 
@@ -192,9 +211,15 @@ def _counted(stated: _Stated) -> str:
     return nouns[0][:6].lower() if nouns else ""
 
 
+def _on_a_day(stated: _Stated) -> bool:
+    after = stated.sentence[stated.figure.end :]
+    return bool(ON_A_DAY.match(after)) and not CAME_OR_WENT.search(stated.sentence)
+
+
 def _length(stated: _Stated) -> str:
     """How long a time the number covers, or "" when the sentence doesn't say."""
-    named = {n for p, n in LENGTHS if re.search(rf"\b(?:{p})\b", stated.sentence, re.I)}
+    lengths = (*LENGTHS, *SEVERAL_QUARTERS)
+    named = {n for p, n in lengths if re.search(rf"\b(?:{p})\b", stated.sentence, re.I)}
     if BALANCE.search(stated.sentence):
         return "" if named else "balance"
     if len(named) > 1:
@@ -243,16 +268,15 @@ def _pair_problem(old: _Stated, new: _Stated, claim: str) -> str:
     """Why two numbers can't be compared with each other, or ""."""
     if old.figure.kind != new.figure.kind or bool(old.figure.unit) != bool(new.figure.unit):
         return "The two numbers aren't in the same unit."
+    lengths = {_length(old), _length(new)}
     if old.figure.kind == "count" and not old.figure.unit:
         if not _counted(old) or _counted(old) != _counted(new):
             return "The two numbers don't count the same thing."
-        lengths = {_length(old), _length(new)} - {"", "balance", "year"}
-    else:
-        lengths = {_length(old), _length(new)}
-        if lengths in ({""}, {"year", ""}):
-            return "The filings don't say what length of time both numbers cover."
-        lengths = lengths if len(lengths) > 1 else set()
-    if lengths:
+        if _on_a_day(old) and _on_a_day(new) and lengths <= {"", "balance", "year"}:
+            lengths = {"balance"}  # staff at a year's end can be set against staff at a quarter's
+    if lengths in ({""}, {"year", ""}):
+        return "The filings don't say what length of time both numbers cover."
+    if len(lengths) > 1:
         return "The two numbers don't cover the same length of time."
     first, second = _stems(old.sentence), _stems(new.sentence)
     # Filings repeat their wording. An amount in a sentence that says something else is
@@ -311,10 +335,9 @@ def _subtract(old: _Stated, new: _Stated, claim: str) -> Worked | str:
     if (says_up and change < 0) or (says_down and change > 0):
         return "The number went the other way."
     places = max(a.places, b.places) if a.unit == b.unit else 0
-    money = "$" if a.money else ""
     word = {"%": " percentage point" + ("" if abs(change) == 1 else "s")}.get(unit, f" {unit}")
     rounded = bool(unit in SCALES or ABOUT.search(old.before) or ABOUT.search(new.before))
-    size = f"{money}{abs(change):,.{places}f}{word}".rstrip()
+    size = f"{a.currency}{abs(change):,.{places}f}{word}".rstrip()
     percent = ""
     if unit != "%" and a.value > 0:
         # A percentage from rounded numbers is no more exact than they are.

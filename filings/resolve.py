@@ -319,7 +319,7 @@ def resolve(
         for company_filings in by_company.values():
             matching = [f for f in company_filings if ref.matches(f)]
             if any_form and [f.form for f in company_filings[:2]] == ["10-K", "10-Q"]:
-                matching = _around_a_year_end(scope, company_filings, matching)
+                matching = _around_a_year_end(question, scope, company_filings, matching)
             for filing in matching[: ref.latest] if ref.latest else matching:
                 chosen[filing.accession] = filing
                 hit = True
@@ -373,11 +373,14 @@ def _fiscal_years(question: str, scope: Scope, by_company: dict[str, list[Filing
     return refs
 
 
-def _around_a_year_end(scope: Scope, mine: list[Filing], quarters: list[Filing]) -> list[Filing]:
+def _around_a_year_end(
+    question: str, scope: Scope, mine: list[Filing], quarters: list[Filing]
+) -> list[Filing]:
     """What "since last quarter" compares when a company's newest filing is its 10-K."""
     name = BY_TICKER[mine[0].ticker].name
     owner = f"{name}'" if name.endswith("s") else f"{name}'s"
-    if scope.concept and not scope.topics and scope.concept not in BALANCES:
+    asked = {name_concept(question, [pair]) for pair in (*CONCEPT_WORDS, *PLAIN_WORDS)}
+    if (asked | {scope.concept}) - {None} - BALANCES and not scope.topics:
         note = (
             f"{owner} newest report is its 10-K, which gives no separate figure for the last"
             " quarter of the year. This compares the two quarters before that."
