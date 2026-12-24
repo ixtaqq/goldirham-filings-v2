@@ -2,6 +2,7 @@
 
 from itertools import pairwise
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -112,6 +113,116 @@ def test_named_parts_are_only_used_when_they_can_be_trusted():
     no_discussion = OWN_TITLES.replace("Analysis\n", "Analysis of results\n")
     for text, form in ((no_index, "10-Q"), (no_discussion, "10-Q"), (OWN_TITLES, "10-K")):
         assert [s.item for s in split_sections(text, form)] == ["all"]
+
+
+# The contents list, headings and index of Intel's annual reports, shortened. The real ones put
+# the parts in a different order each year.
+ANNUAL = f"""UNITED STATES
+Organization of Our Form 10-K
+The order of content in our Form 10-K differs. See "Form 10-K Cross-Reference Index" below.
+Forward-Looking Statements | 1
+Availability of Company Information | 2
+Our Strategy | 3
+Management's Discussion and Analysis
+Operating Segment Results | 5
+Properties | 7
+Quantitative and Qualitative Disclosures About Market Risk | 8
+Critical Accounting Estimates | 9
+Risk Factors and Other Key Information
+Risk Factors | 10
+Sales and Marketing | 12
+Market for Our Common Stock | 13
+Rule 10b5-1 Trading Arrangements | 13
+Financial Statements and Supplemental Details
+Key Terms | 19
+Controls and Procedures | 20
+Exhibits | 21
+Form 10-K Cross-Reference Index | 22
+Forward-Looking Statements
+We may be wrong.
+Availability of Company Information
+See www.intc.com.
+Our Strategy
+We make chips. Sales and Marketing
+Management's Discussion and Analysis
+{PROSE}
+Properties
+Two factories.
+Quantitative and Qualitative Disclosures About Market Risk
+Currencies move.
+Critical Accounting Estimates
+Inventory is an estimate.
+Risk Factors and Other Key Information
+Risk Factors
+{PROSE}
+Sales and Marketing
+We sell to laptop makers.
+Market for Our Common Stock
+Nasdaq.
+Rule 10b5-1 Trading Arrangements
+None.
+Financial Statements and Supplemental Details
+Net revenue | $ | 53,101
+Key Terms
+A wafer is round.
+Controls and Procedures
+Effective.
+Exhibits
+A list.
+Form 10-K Cross-Reference Index
+Item Number | Item
+Part I
+Item 1. | Business:
+General development of business | Pages 2-4, 12
+Item 1A. | Risk Factors | Pages 10-11
+Item 2. | Properties | Page 7
+Item 3. | Legal Proceedings | Pages 17-18
+Part II
+Item 5. | Market for Registrant's Common Equity | Pages 13
+Item 7. | Management's Discussion and Analysis:
+Results of operations | Pages 5-6
+Critical accounting estimates | Page 9
+Item 7A. | Quantitative and Qualitative Disclosures About Market Risk | Pages 8
+Item 8. | Financial Statements and Supplementary Data | Pages 14-19
+Item 9A. | Controls and Procedures | Page 20
+Part IV
+Item 15. | Exhibits | Pages 14-19, 21
+Signatures | Page 23"""
+
+
+def test_an_annual_report_that_names_its_parts_is_split_by_its_own_index():
+    found = {s.item: s.text for s in split_sections(ANNUAL, "10-K")}
+    assert list(found) == ["1", "1A", "2", "5", "7", "7A", "8", "9A", "9B", "15"]
+    # Printed in two places, and kept in one section.
+    assert found["1"].startswith("Availability of Company Information")
+    assert found["1"].endswith("Sales and Marketing\nWe sell to laptop makers.")
+    assert found["7"].endswith("Critical Accounting Estimates\nInventory is an estimate.")
+    assert "Currencies" not in found["7"]
+    assert found["1A"].startswith("Risk Factors and Other Key Information\nRisk Factors\nWe may")
+    assert found["2"] == "Properties\nTwo factories."
+    assert found["8"].endswith("Key Terms\nA wafer is round.")
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    # no index in the contents, or no index at all
+    ("Form 10-K Cross-Reference Index | 22\n", ""),
+    ("Form 10-K Cross-Reference Index\nItem Number", "Index\nItem Number"),
+    # the index puts market risk on another page
+    ("About Market Risk | Pages 8", "About Market Risk | Pages 6"),
+    # a heading is printed twice, is missing, or is out of order
+    ("Two factories.\n", "Two factories.\nProperties\n"),
+    ("Properties\nTwo", "Our properties\nTwo"),
+    ("Exhibits\nA list.", "A list."),
+    ("Properties | 7\nQuantitative and Qualitative Disclosures About Market Risk | 8",
+     "Quantitative and Qualitative Disclosures About Market Risk | 8\nProperties | 7"),
+    # a new heading on a page the index gives to another Item
+    ("Operating Segment Results | 5", "Operating Segment Results | 5\nOur Climate Plan | 13"),
+    # the Item every annual report must have
+    ("Controls and Procedures | 20\n", ""),
+])  # fmt: skip
+def test_an_annual_report_stays_whole_when_a_part_can_not_be_placed(old, new):
+    assert old in ANNUAL
+    assert [s.item for s in split_sections(ANNUAL.replace(old, new), "10-K")] == ["all"]
 
 
 def test_fiscal_year_comes_from_the_cover_page():

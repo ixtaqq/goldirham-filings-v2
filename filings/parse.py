@@ -14,7 +14,7 @@ from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from filings.edgar import Form
 
-PARSER_VERSION = "v2.3"
+PARSER_VERSION = "v2.4"
 WHOLE_DOCUMENT = "all"
 
 BLOCK_TAGS = frozenset(
@@ -97,6 +97,36 @@ OWN_HEADINGS: tuple[tuple[str, str], ...] = (
     ("II-5", r"Rule 10b5-1 Trading Arrangements"),
     ("II-6", r"Exhibits"),
 )
+
+# Its annual reports end their contents list the same way. The order of the parts changes from
+# year to year, so each heading is found wherever it is. None: a title that only introduces
+# the next heading. Legal proceedings are a note to the statements, so they stay in Item 8.
+INDEXED_10K = re.compile(r"^Form 10-K Cross-Reference Index \| \d+$", re.M)
+CONTENTS_LINE = re.compile(r"^([A-Z][^|\n]{4,95}?)(?: \| (\d{1,3}))?$")
+ANNUAL_HEADINGS: tuple[tuple[str | None, str], ...] = (
+    ("1", r"Availability of Company Information"),
+    ("1", r"Our (?:Strategy|Business)"),
+    ("1", r"Sales and Marketing"),
+    ("7", r"Management['’]s Discussion and Analysis"),
+    ("7", r"Critical Accounting Estimates"),
+    (None, r"(?:Risk Factors and )?Other Key Information"),
+    ("1A", r"Risk Factors"),
+    ("7A", r"Quantitative and Qualitative Disclosures About Market Risk"),
+    ("1C", r"Cybersecurity"),
+    ("2", r"Properties"),
+    ("5", r"Market for Our Common Stock"),
+    ("9B", r"Rule 10b5-1 Trading Arrangements"),
+    ("10", r"Information About Our Executive Officers"),
+    ("9B", r"Disclosure Pursuant to Section 13\(r\) of the Securities Exchange Act of 1934"),
+    ("8", r"Financial Statements and Supplemental Details"),
+    ("9A", r"Controls and Procedures"),
+    ("15", r"Exhibits"),
+)
+ANNUAL_REQUIRED = ("1", "1A", "5", "7", "7A", "8", "9A")
+INDEX_ITEM = re.compile(r"^Item (\d{1,2}[A-C]?)\. \|")
+INDEX_PAGES = re.compile(r"\bPages? ([\d, -]+)")
+# The index leaves this one out.
+NOT_IN_INDEX = "Rule 10b5-1 Trading Arrangements"
 
 ITEM_LINE = re.compile(r"^item\s*(\d{1,2}[a-c]?)\s*(?:[.:\-–—|]|\s|$)", re.I)
 PART_LINE = re.compile(r"^part\s+(i{1,2}|iv|iii)\b", re.I)
@@ -228,7 +258,8 @@ def split_sections(text: str, form: Form) -> list[Section]:
         sections = _with_statements(sections)
     if _complete(sections, form):
         return sections
-    if form == "10-Q" and _complete(sections := _split_by_own_headings(text), form):
+    own = _split_by_own_headings if form == "10-Q" else _split_annual_by_own_headings
+    if _complete(sections := own(text), form):
         return sections
     return [Section(WHOLE_DOCUMENT, "Whole filing", text)] if text else []
 
@@ -256,6 +287,86 @@ def _split_by_own_headings(text: str) -> list[Section]:
         Section(item, titles[item], text[start:end].rstrip())
         for (item, start), end in zip(found, ends, strict=False)
     ]
+
+
+def _split_annual_by_own_headings(text: str) -> list[Section]:
+    """Split an annual report that names its parts and says in an index which Items they are.
+
+    Nothing is guessed. Every heading in the contents list must belong to an Item whose pages
+    in the index include it, and appear in the body once, in the listed order. One heading
+    out of place leaves the whole report in one piece."""
+    index = INDEXED_10K.search(text)
+    if index is None:
+        return []
+    listed: list[tuple[str, int | None]] = []
+    for line in reversed(text[: index.start()].rstrip("\n").split("\n")):
+        match = CONTENTS_LINE.match(line)
+        if match is None or (match[2] is None and _annual_item(match[1]) == ""):
+            break
+        listed.insert(0, (match[1], int(match[2]) if match[2] else None))
+    pages = _index_pages(text)
+    starts: list[tuple[str | None, int]] = []
+    item: str | None = ""  # before the first Item there is a cover and a warning about forecasts
+    position = index.end()
+    for title, page in listed:
+        known = _annual_item(title)
+        if known != "":
+            found = [
+                m.start() for m in re.finditer(rf"^{re.escape(title)}$", text[position:], re.M)
+            ]
+            if len(found) != 1 and known is not None:
+                return []
+            if found:
+                position += found[0]
+                starts.append((known, position))
+                position += len(title)
+            item = known
+        misplaced = item and page and page not in pages.get(item, ())
+        if misplaced and title != NOT_IN_INDEX:
+            return []
+    return _joined(text, starts)
+
+
+def _annual_item(title: str) -> str | None:
+    """The Item a heading starts, or "" for one that is inside the part before it."""
+    return next((i for i, p in ANNUAL_HEADINGS if re.fullmatch(p, title)), "")
+
+
+def _index_pages(text: str) -> dict[str, set[int]]:
+    """The pages the filing's own index gives each Item: {"7A": {47, 48}}."""
+    start = text.rfind("\nForm 10-K Cross-Reference Index\n")
+    pages: dict[str, set[int]] = {}
+    item = ""
+    for line in text[start:].split("\n") if start >= 0 else ():
+        if match := INDEX_ITEM.match(line):
+            item = match[1]
+        elif line.startswith("Part "):
+            item = ""
+        if item and (given := INDEX_PAGES.search(line)):
+            for span in given[1].split(","):
+                first, _, last = span.strip().partition("-")
+                if first.isdigit():
+                    pages.setdefault(item, set()).update(
+                        range(int(first), int(last if last.isdigit() else first) + 1)
+                    )
+    return pages
+
+
+def _joined(text: str, starts: list[tuple[str | None, int]]) -> list[Section]:
+    """One section per Item. An Item printed in two places keeps both, in reading order."""
+    titles = SECTION_TITLES["10-K"]
+    held: dict[str, list[str]] = {}
+    begin: int | None = None  # where a title that only introduces the next heading sits
+    for n, (item, start) in enumerate(starts):
+        if item is None:
+            begin = start
+            continue
+        ends = starts[n + 1][1] if n + 1 < len(starts) else len(text)
+        held.setdefault(item, []).append(text[start if begin is None else begin : ends].rstrip())
+        begin = None
+    if any(item not in held for item in ANNUAL_REQUIRED):
+        return []
+    return [Section(i, titles[i], "\n".join(held[i])) for i in titles if i in held]
 
 
 def _with_statements(sections: list[Section]) -> list[Section]:

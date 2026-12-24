@@ -94,6 +94,19 @@ def test_only_whole_quarterly_reports_are_read_again_for_parser_v2_3(conn, edgar
     assert held == {"1-26-1": "v2.2", "1-25-1": "v2.3"}
 
 
+def test_only_whole_annual_reports_are_read_again_for_parser_v2_4(conn, edgar, lam):
+    ingest.ingest_company(conn, edgar, lam, say=lambda _: None)
+    conn.execute("UPDATE filings SET parser_version = 'v2.3' WHERE cik = %s", (lam.cik,))
+    conn.execute("DELETE FROM sections WHERE ordinal > 0 AND accession = '1-26-1'")
+    conn.execute("UPDATE sections SET item = 'all' WHERE accession = '1-26-1'")
+    conn.execute((db.MIGRATIONS / "0006_annual_named_parts.sql").read_bytes())
+    held = dict(conn.execute("SELECT accession, parser_version FROM filings WHERE cik = %s",
+                             (lam.cik,)).fetchall())  # fmt: skip
+    assert held == {"1-26-1": "v2.3", "1-25-1": "v2.4"}
+    report = ingest.ingest_company(conn, edgar, lam, say=lambda _: None)
+    assert (report.added, report.unchanged) == (["1-26-1"], 1)
+
+
 def test_one_bad_filing_does_not_stop_the_others(conn, edgar, sec, lam):
     sec.broken = {"a.htm"}
     report = ingest.ingest_company(conn, edgar, lam, say=lambda _: None)
