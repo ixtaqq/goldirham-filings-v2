@@ -303,6 +303,8 @@ test("search engines are asked to skip filing text, and link previews aren't", a
   const [everyone, previews] = rules.split("User-Agent: facebookexternalhit");
   expect(everyone).toContain("User-Agent: *");
   expect(everyone).toContain("Disallow: /evidence");
+  // Without a company chosen it still compares two filings, so the plain address counts too.
+  expect(everyone).toMatch(/^Disallow: \/compare$/m);
   expect(previews).not.toContain("Disallow: /evidence");
 });
 
