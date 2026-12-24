@@ -2,6 +2,17 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: Exact filters for the search tool Claude uses
+
+`search_filings` guessed the company and period from the query alone. Claude can now also set `ticker`, `form`, `period_from`, `period_to` and `section`.
+
+- **Filters are exact.** Nothing outside them is returned, and a section with no match gives an empty list, not another section's text.
+- `1A` and `II-1A` are the same topic in the two forms, so either finds both. A filing kept in one piece is still searched.
+- With `ticker` set, another company in the query is only a subject: "competing with NVIDIA" in AMD's filings.
+- When nothing fits, the error says what is covered: "The index has no NVIDIA filing for a period that ended on or before 2020-12-31. Covered: 8, for periods that ended from ... to ...".
+
+All filters are optional, so a query alone works as before.
+
 ## 2026-12-24: "Since last quarter" includes a new annual report
 
 Nobody files a 10-Q for the last quarter of a year. So in December 2026 "What changed in Broadcom's risk factors since last quarter?" compared two 10-Qs and left out the 10-K filed that month.
@@ -202,7 +213,7 @@ The last answer is kept in the browser tab, so reading a passage on another page
 | When one filing failed to load, the company's earlier filings in that run were lost too, but reported as added | Each filing is saved as soon as it is stored |
 | NVIDIA and Applied Materials print their financial statements after the last Item, so the notes would have been cited as "Exhibits" or "Summary" | They are stored under Item 8. The parser is now `v2.2` |
 
-One limit remains. After a 10-K, "since last quarter" compares the newest 10-Q with the last 10-Q, not with the 10-K in between.
+One limit remained: after a 10-K, "since last quarter" compared the newest two 10-Qs and left out the 10-K. This was changed on 2026-12-24, see above.
 
 ## 2026-12-23: Intel's quarterly reports are split by their own titles
 
@@ -210,7 +221,7 @@ Intel's 10-Qs have no Item headings. They use plain titles and end with an index
 
 - Legal proceedings are a note inside Intel's financial statements, so they stay in that section.
 - The contents list and the forward-looking statement before the first title are left out, as they are for other companies.
-- Intel's two 10-Ks stay whole. Their parts change order from year to year, business topics are spread over many pages, and two checked release questions quote one of them as a whole. An annual and a quarterly report from Intel still can't be compared.
+- Intel's two 10-Ks stay whole (changed on 2026-12-24, see above). Their parts change order from year to year, business topics are spread over many pages, and two checked release questions quote one of them as a whole. An annual and a quarterly report from Intel still can't be compared.
 - Only a 10-Q that was kept whole is read again. Migration `0004` marks every other filing as current, so their embeddings are kept.
 
 ## 2026-12-23: Packages are checked for known security problems

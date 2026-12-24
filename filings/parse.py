@@ -419,6 +419,9 @@ def section_in(topic_or_item: str, form: str) -> str | None:
     wanted = topic_or_item.strip()
     if wanted.upper() in SECTION_TITLES[form]:
         return wanted.upper()
+    for item, title in SECTION_TITLES[form].items():
+        if wanted.lower() == title.lower():
+            return item
     for topic, items in SAME_TOPIC.items():
         if wanted.lower() == topic or wanted.upper() in items.values():
             return items[form]

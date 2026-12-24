@@ -113,6 +113,7 @@ class Scope:
     length: Length | None = None
     nearest: list[Filing] = field(default_factory=list)
     note: str = ""  # which filings were chosen, when that isn't what the words suggest
+    sections: list[str] = field(default_factory=list)  # asked for by name, so never widened
 
     @property
     def accessions(self) -> list[str]:
@@ -236,10 +237,16 @@ def find_periods(question: str) -> list[_Ref]:
     return refs
 
 
-def resolve(question: str, filings: Sequence[Filing], concept: str | None = None) -> Scope:
+def resolve(
+    question: str,
+    filings: Sequence[Filing],
+    concept: str | None = None,
+    tickers: Sequence[str] = (),
+) -> Scope:
     """`filings` is everything indexed, newest first for each company. `concept` is the figure
-    asked for, when that took knowing a part's name ("How much did Reality Labs lose?")."""
-    scope = Scope(tickers=find_companies(question))
+    asked for, when that took knowing a part's name ("How much did Reality Labs lose?").
+    `tickers` says whose filings to use, whichever companies the question names."""
+    scope = Scope(tickers=list(tickers) or find_companies(question))
     scope.concept = concept or name_concept(question)
     scope.topics = [t for pattern, t in TOPIC_WORDS if re.search(rf"\b(?:{pattern})\b", question,
                                                                 re.I)]  # fmt: skip

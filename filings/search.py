@@ -147,13 +147,14 @@ def search(
         groups = [[f.accession for f in scope.filings if f.ticker == t] for t in scope.tickers]
     else:
         groups = [scope.accessions]
-    sections = sections_for(scope.topics)
+    sections = scope.sections or sections_for(scope.topics)
+    exact = bool(scope.sections)
     ages = {} if scope.narrowed else _ages(scope.filings)
     words = keywords(text)
     # When the topic is nowhere in the filings, any word of the question is better than nothing.
     rankings = [
-        _rank(conn, words, vector, model, group, sections, ages)
-        or _rank(conn, text, vector, model, group, sections, ages)
+        _rank(conn, words, vector, model, group, sections, ages, exact)
+        or _rank(conn, text, vector, model, group, sections, ages, exact)
         for group in groups
         if group
     ]
@@ -178,6 +179,7 @@ def _rank(
     accessions: list[str],
     sections: list[str],
     ages: dict[str, int],
+    exact: bool = False,
 ) -> list[int]:
     inside = "f.accession = ANY(%s) AND (%s::text[] IS NULL OR s.item = ANY(%s))"
     params: list[Any] = [accessions, sections or None, sections or None]
@@ -195,7 +197,7 @@ def _rank(
         ).fetchall()
         found.update((int(r[0]), r[1]) for r in rows)
         rankings.append([int(r[0]) for r in rows])
-    if not any(rankings) and sections:
+    if not any(rankings) and sections and not exact:
         return _rank(conn, words, vector, model, accessions, [], ages)
     fused = [(i, score * RECENCY ** ages.get(found[i], 0)) for i, score in fuse(*rankings)]
     return [i for i, _ in sorted(fused, key=lambda pair: (-pair[1], pair[0]))]
