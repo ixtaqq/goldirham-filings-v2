@@ -308,6 +308,21 @@ test("search engines are asked to skip filing text, and link previews aren't", a
   expect(previews).not.toContain("Disallow: /evidence");
 });
 
+test("a question typed before the page is ready isn't lost", async ({ page }) => {
+  let ready = () => {};
+  const scripts = new Promise<void>((done) => (ready = done));
+  await page.route(/_next\/static\/.*\.js/, async (route) => {
+    await scripts;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await page.getByLabel("Your question").fill(FIGURE);
+  await page.getByRole("button", { name: "Ask", exact: true }).click({ force: true });
+  ready();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(page.locator("#question")).toHaveText(FIGURE);
+});
+
 test("filing text is shown as text, never run as HTML", async ({ page }) => {
   await reply(page, {
     claims: [{ text: "<img src=x onerror=alert(1)>", quotes: [], facts: [], computed: false }],

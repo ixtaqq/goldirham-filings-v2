@@ -21,6 +21,7 @@ export function Ask({ examples, companies }: { examples: AnswerResult[]; compani
   const [status, setStatus] = useState<Status | null>(null);
   const [account, setAccount] = useState("");
   const [short, setShort] = useState(false);
+  const [ready, setReady] = useState(false);
   const asked = useRef(false);
   const running = useRef<AbortController | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -28,6 +29,9 @@ export function Ask({ examples, companies }: { examples: AnswerResult[]; compani
   // A live answer is scarce, so reading a passage on another page must not lose it. It is kept
   // in this tab only, and goes when the tab closes.
   useBeforePaint(() => {
+    // On a slow connection people type before this code has arrived. Keep what they typed.
+    if (field.current?.value) setQuestion(field.current.value);
+    setReady(true);
     const last = remembered();
     if (last) setResult(last);
   }, []);
@@ -171,7 +175,7 @@ export function Ask({ examples, companies }: { examples: AnswerResult[]; compani
                   aria-invalid={short || undefined}
                   enterKeyHint="send"
                 />
-                <button className="go" disabled={stage !== null}>
+                <button className="go" disabled={!ready || stage !== null}>
                   Ask
                 </button>
               </div>
