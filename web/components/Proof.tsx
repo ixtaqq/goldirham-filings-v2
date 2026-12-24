@@ -19,7 +19,9 @@ export function Proof({ claim }: { claim: ClaimView }) {
         <Statement key={facts[0].accession + facts[0].name} facts={facts} marked />
       ))}
       {claim.computed && (
-        <p className="small">Calculated from the reported figures above.</p>
+        <p className="small">
+          Calculated from the {claim.facts.length ? "reported figures" : "quoted numbers"} above.
+        </p>
       )}
     </>
   );

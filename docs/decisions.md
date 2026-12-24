@@ -2,6 +2,25 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: Code works out the change between two quoted numbers
+
+In a practice run a model wrote "an increase of 200 employees" by subtracting two headcounts itself. That was right, and still refused, because a model's arithmetic can't be trusted. Now the model points at the two numbers it quoted and code subtracts them. The answer says "This is calculated: 6,200 less 6,000" and shows both quotes.
+
+Code refuses unless both numbers:
+
+- are stated in a sentence, not a table, that has no other number like them;
+- come from an earlier and a later filing of the same company;
+- have the same unit, cover the same length of time, and belong to their own filing's period;
+- sit in sentences that say nearly the same thing, both naming what the claim is about.
+
+It also refuses limits ("over 5,000"), forecasts, numbers that are changes already, a claim that has the direction wrong, and changes of five times or more. KLA's ten-for-one share split would otherwise read as a 900% rise.
+
+**How the rules were tested:** every sentence in each filing against every sentence in the company's next filing and the one a year later, for all 96 filings, with the claim worded as leniently as possible. The first version accepted 6,090 pairs, many of them wrong, such as note numbers. The final one accepts about 650, nearly all the same sentence with a new number. All accepted pairs whose wording differs were read. About 5 of the 65 or so compare different things, such as two separate losses. In real use the claim must also name what is counted, in words both sentences contain.
+
+**Changed after review:** euros are no longer set against dollars. A count of things sold, hired or bought must say what time it covers, because a 10-K's year against a 10-Q's quarter gave a false fall of 70%. Staff and customers can still be compared, because a company has that many on a day. "May 31" was read as "may", which refused good sentences from Micron, Broadcom and NVIDIA. Letting them in also let in Broadcom's "two fiscal quarters" against "three fiscal quarters", so lengths counted in quarters are now read. The same test over all 96 filings accepted 648 pairs before and 699 after: 58 came and 7 went. The 10 new pairs whose wording differs were read. Nine compare the same thing, and one sets notes "repaid and redeemed" against notes "redeemed". Of the 7 lost pairs, 3 were wrong: they set Microsoft's six-month "12 points from our AI services" against a quarter or nine months. The other 4 were right and are now refused, which is the safer mistake.
+
+**Not measured:** how often the free models use it. The day's free allowance was spent, so no model has seen the new prompt (`answer.v3`) yet.
+
 ## 2026-12-24: Understand more plain questions, but still only plain ones
 
 A question is plain only when every word in it is explained. More words now are:

@@ -5,40 +5,26 @@ it. It doesn't prove the sentence follows from the quote; people measure that se
 """
 
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
+from filings.arithmetic import SCALES, Figure, Worked, figures, work_out
 from filings.companies import COMPANIES
 from filings.facts import Fact, Length
 from filings.parts import PartFact, find_part, mistaken_whole
 from filings.resolve import CHANGE, DATE, FISCAL_YEAR, LENGTHS, QUARTER, _parse_date, _year
 from filings.search import Passage
 
-REFERENCE = re.compile(r"\{\{\s*([FC]\d+)\s*\}\}")
+REFERENCE = re.compile(r"\{\{\s*([FCD]\d+)\s*\}\}")
 MIN_QUOTE = 12
 ELLIPSIS = re.compile(r"\s*(?:\[\s*)?(?:\.{3}|…)(?:\s*\])?\s*")
-# SEC tables often put the sign in its own cell: "117 | %".
-PERCENT_CELL = re.compile(r"(\d)(\)?)\s*\|\s*%")
 SAID = r"(?:disclos|stat|provid|report|mention|specif|quantif|identif|address|contain|includ)"
 ABSENT = re.compile(
     rf"\b(?:do|does|did)(?:\s+not|n[’']t)\s+(?:\w+\s+){{0,2}}?(?:{SAID}\w*|say|give|break\s+out)\b"
     rf"|\b(?:is|are|was|were)\s+not\s+(?:\w+\s+)?{SAID}\w*"
     r"|\bno\s+(?:mention|disclosure|information)\b",
-    re.I,
-)
-SCALES = {"thousand": 10**3, "million": 10**6, "billion": 10**9, "trillion": 10**12}
-NUMBER = re.compile(
-    r"(?<![\w.,])([$€£])?\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
-    r"(?:\s*(%|percent\b|percentage points?\b|thousand\b|million\b|billion\b|trillion\b))?"
-    r"(?![\w])",
-    re.I,
-)
-NOT_FIGURES = re.compile(
-    rf"{DATE}|\b10-?[KQ]\b|\bitems?\s+\d+[a-c]?\b|\bpart\s+[iv]+\b|\bq[1-4]\b"
-    r"|\b(?:fiscal(?:\s+years?)?|fy|calendar|year|in|since|by|through|during|from|to|and|of)\s+"
-    r"(?:19|20)\d\d\b|\b(?:19|20)\d\d\b(?!\s*(?:%|percent|million|billion|employees|units))",
     re.I,
 )
 _FILING = r"\b(?:10-?[KQ]|filing|report)\b[^.;]*?"
@@ -72,6 +58,8 @@ class Claim:
     text: str
     quotes: tuple[Quote, ...] = ()
     references: tuple[str, ...] = ()
+    # Pairs of quoted numbers, earlier then later, for code to subtract. The first is {{D1}}.
+    calculations: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -88,6 +76,7 @@ class Located:
 class Checked:
     problems: tuple[str, ...]
     located: tuple[Located, ...]
+    worked: Mapping[str, Worked] = field(default_factory=dict)  # by reference, such as D1
 
     @property
     def ok(self) -> bool:
@@ -140,33 +129,6 @@ def find_quote(quote: str, text: str) -> tuple[int, int] | None:
     return where[at], where[at + len(needle) - 1] + 1
 
 
-@dataclass(frozen=True)
-class Figure:
-    value: Decimal
-    unit: str  # "", "%", "thousand", "million", ...
-    money: bool
-    places: int
-
-    @property
-    def full(self) -> Decimal:
-        return self.value * SCALES.get(self.unit, 1)
-
-
-def figures(text: str) -> list[Figure]:
-    """Numbers that state an amount. Dates, years, form names and Item numbers aren't."""
-    text = PERCENT_CELL.sub(r"\1%\2", REFERENCE.sub(" ", text))
-    text = NOT_FIGURES.sub(lambda m: " " * len(m[0]), text)
-    found = []
-    for match in NUMBER.finditer(text):
-        unit = (match[3] or "").lower()
-        if unit.startswith("percent"):
-            unit = "%"
-        digits = match[2].replace(",", "")
-        places = len(digits.partition(".")[2])
-        found.append(Figure(Decimal(digits), unit, bool(match[1]), places))
-    return found
-
-
 def says_absent(claim: Claim, evidence: Evidence) -> bool:
     """The claim is about what a filing leaves out, which no quote can prove. A quote that
     says so itself is fine, and so is a paragraph that code found in only one filing."""
@@ -204,6 +166,8 @@ def check(claim: Claim, evidence: Evidence) -> Checked:
     problems: list[str] = []
     located: list[Located] = []
     used = set(claim.references) | set(REFERENCE.findall(claim.text))
+    sums = {f"D{i}": pair for i, pair in enumerate(claim.calculations, 1) if f"D{i}" in used}
+    used -= sums.keys()
     for reference in sorted(used - evidence.references.keys()):
         problems.append(f"{reference} isn't one of the supplied figures. Quote a passage.")
     facts = [f for r in sorted(used) for f in evidence.references.get(r, ())]
@@ -238,23 +202,37 @@ def check(claim: Claim, evidence: Evidence) -> Checked:
         problems += _check_scope(passages, facts, evidence)
         one_sided = any(q.passage_id in evidence.one_sided for q in claim.quotes)
         problems += _check_both_sides(claim.text, quotes, passages, facts, evidence, one_sided)
-    return Checked(tuple(problems), tuple(located))
+    worked: dict[str, Worked] = {}
+    if sums and not problems:
+        where = [(i.text, i.start, i.end, evidence.passages[i.passage_id]) for i in located]
+        for key, pair in sums.items():
+            result = work_out(*pair, claim.text, where)
+            if isinstance(result, str):
+                problems.append(f"{key}: {result}")
+            else:
+                worked[key] = result
+    return Checked(tuple(problems), tuple(located), worked)
 
 
 def _check_numbers(
     text: str, located: Sequence[Located], facts: Sequence[Fact], evidence: Evidence
 ) -> list[str]:
-    allowed: set[tuple[Decimal, str]] = set()
+    allowed: dict[tuple[Decimal, str], set[str]] = {}
     for item in located:
         scale = table_scale(evidence.passages[item.passage_id])
         for figure in figures(item.text):
-            allowed.add((figure.value.normalize(), figure.unit))
-            if not figure.unit and scale:
-                allowed.add((figure.value.normalize(), scale))
+            for unit in {figure.unit, figure.unit or scale or ""}:
+                allowed.setdefault((figure.value.normalize(), unit), set()).add(figure.currency)
+
+    def quoted(figure: Figure) -> bool:
+        """Tables leave the currency out. Only a different one is wrong."""
+        found = allowed.get((figure.value.normalize(), figure.unit))
+        return found is not None and (not figure.currency or bool(found & {figure.currency, ""}))
+
     return [
         f"{f.value}{'' if f.unit == '%' else ' '}{f.unit} isn't in the quote.".replace("  ", " ")
-        for f in figures(text)
-        if (f.value.normalize(), f.unit) not in allowed
+        for f in figures(REFERENCE.sub(" ", text))
+        if not quoted(f)
         and not (evidence.typed_figures and any(_states(f, fact) for fact in facts))
     ]
 
@@ -313,7 +291,7 @@ def _check_lengths(
             )
     ends = {p.accession: p.period_end for p in passages}
     for figure in figures(text):
-        if not figure.money and figure.unit not in SCALES:
+        if not figure.currency and figure.unit not in SCALES:
             continue
         lengths = {
             f.length
