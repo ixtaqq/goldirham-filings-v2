@@ -281,7 +281,8 @@ def answer_events(
 
     if plain and (others := _other_lengths(conn, scope, asked, parts)):
         yield AnswerResult(
-            status="declined", question=question, scope=scope.label, nearest_facts=others,
+            status="declined", question=question, scope=scope.label, note=scope.note,
+            nearest_facts=others,
             message=f"{others[0].company} doesn't report {others[0].name} for the {scope.length}"
             " on its own in that filing. This is what it reports.",
         )  # fmt: skip
@@ -734,7 +735,9 @@ def _direct_figure(
             if GROWTH.search(question) and before is None:
                 return None
             claims += _state(name, fact, before)
-    return AnswerResult(status="answered", question=question, scope=scope.label, claims=claims)
+    return AnswerResult(
+        status="answered", question=question, scope=scope.label, note=scope.note, claims=claims
+    )
 
 
 def _state(name: str, fact: Fact, before: Fact | None) -> list[ClaimView]:

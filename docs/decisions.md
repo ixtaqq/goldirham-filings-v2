@@ -2,6 +2,16 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: "Revenue in 2025" means the company's fiscal 2025
+
+Only "fiscal 2025" was read as a year. "What was Intel's revenue in 2025?" fell back to the newest report, from September 2026.
+
+A year on its own now picks that fiscal year's 10-K, for questions about a figure. Fiscal years are what companies report, and a calendar year would have to be added up from quarters that some filings don't give. When a fiscal year doesn't end near December, the answer says when it ended.
+
+A year without a 10-K is declined when the question asks only for that year's figure. In any other question it is ignored, so "debt due in 2027" still searches the newest filing.
+
+One release question picks other filings than before. It asks about a year with no filing, so declining it is right. It wasn't used to choose this rule.
+
 ## 2026-12-24: Shared links show a picture, and search engines skip filing text
 
 The preview picture is a saved file, not one drawn for each visit. It needs no extra code on the server, and `web/pictures.mjs` makes it again from the running site.

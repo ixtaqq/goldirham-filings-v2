@@ -117,6 +117,60 @@ def test_since_last_quarter_compares_the_newest_two(two_quarters, question):
     ]  # fmt: skip
 
 
+def annual(ticker, year, end):
+    return Filing(accession=f"{ticker}-{year}", ticker=ticker, form="10-K", period_end=end,
+                  filed_at=end, fiscal_year=year, fiscal_period="FY")  # fmt: skip
+
+
+@pytest.fixture
+def three_years():
+    """Annual reports whose years end in December, June and January, and one newer 10-Q."""
+    newer = Filing(accession="q", ticker="INTC", form="10-Q", period_end=date(2026, 9, 26),
+                   filed_at=date(2026, 10, 30), fiscal_year=2026, fiscal_period="Q3")  # fmt: skip
+    return [
+        newer,
+        annual("INTC", 2025, date(2025, 12, 27)), annual("INTC", 2024, date(2024, 12, 28)),
+        annual("MSFT", 2025, date(2025, 6, 30)), annual("NVDA", 2025, date(2025, 1, 26)),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(("question", "chosen", "note"), [
+    ("What was Intel's revenue in 2025?", ["INTC-2025"], ""),
+    ("What was Intel's revenue for the full year 2024?", ["INTC-2024"], ""),
+    ("How much did Intel spend on research and development during 2025?", ["INTC-2025"], ""),
+    ("How did Intel's revenue change from 2024 to 2025?", ["INTC-2024", "INTC-2025"], ""),
+    ("What was Microsoft's net income in 2025?", ["MSFT-2025"],
+     "Microsoft's fiscal 2025 ended June 30, 2025."),
+    ("What was NVIDIA's revenue in 2025?", ["NVDA-2025"],
+     "NVIDIA's fiscal 2025 ended January 26, 2025. Most of calendar 2025 is in its fiscal 2026."),
+])  # fmt: skip
+def test_a_year_on_its_own_means_that_fiscal_year(three_years, question, chosen, note):
+    scope = resolve(question, three_years)
+    assert ([f.accession for f in scope.filings], scope.note) == (chosen, note)
+    assert is_plain_figure(question, scope) is (len(chosen) == 1)
+
+
+def test_a_year_nobody_filed_is_not_swapped_for_the_newest_report(three_years):
+    scope = resolve("What was Intel's revenue in 2019?", three_years)
+    assert (scope.status, scope.filings) == ("not_filed", [])
+
+
+@pytest.mark.parametrize("question", [
+    "How much long-term debt does Intel have due in 2027?",
+    "What revenue does Intel expect in 2027?",
+    "What was Intel's net income for the first nine months of 2026?",
+    "What does Intel say about its factories in 2025?",
+])  # fmt: skip
+def test_other_years_do_not_pick_an_annual_report(three_years, question):
+    scope = resolve(question, three_years)
+    assert (scope.status, scope.filings[0].accession, scope.note) == ("ok", "q", "")
+
+
+def test_a_year_that_the_chosen_filing_is_not_for_is_no_plain_figure(three_years):
+    question = "What was Intel's revenue in 2025 in its latest 10-Q?"
+    assert not is_plain_figure(question, resolve(question, three_years))
+
+
 @pytest.fixture
 def after_a_year_end(two_quarters):
     """The newest filing is a 10-K, as Broadcom's was in December 2026."""
