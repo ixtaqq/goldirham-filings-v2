@@ -217,17 +217,22 @@ def check(claim: Claim, evidence: Evidence) -> Checked:
 def _check_numbers(
     text: str, located: Sequence[Located], facts: Sequence[Fact], evidence: Evidence
 ) -> list[str]:
-    allowed: set[tuple[Decimal, str]] = set()
+    allowed: dict[tuple[Decimal, str], set[str]] = {}
     for item in located:
         scale = table_scale(evidence.passages[item.passage_id])
         for figure in figures(item.text):
-            allowed.add((figure.value.normalize(), figure.unit))
-            if not figure.unit and scale:
-                allowed.add((figure.value.normalize(), scale))
+            for unit in {figure.unit, figure.unit or scale or ""}:
+                allowed.setdefault((figure.value.normalize(), unit), set()).add(figure.currency)
+
+    def quoted(figure: Figure) -> bool:
+        """Tables leave the currency out. Only a different one is wrong."""
+        found = allowed.get((figure.value.normalize(), figure.unit))
+        return found is not None and (not figure.currency or bool(found & {figure.currency, ""}))
+
     return [
         f"{f.value}{'' if f.unit == '%' else ' '}{f.unit} isn't in the quote.".replace("  ", " ")
         for f in figures(REFERENCE.sub(" ", text))
-        if (f.value.normalize(), f.unit) not in allowed
+        if not quoted(f)
         and not (evidence.typed_figures and any(_states(f, fact) for fact in facts))
     ]
 
@@ -286,7 +291,7 @@ def _check_lengths(
             )
     ends = {p.accession: p.period_end for p in passages}
     for figure in figures(text):
-        if not figure.money and figure.unit not in SCALES:
+        if not figure.currency and figure.unit not in SCALES:
             continue
         lengths = {
             f.length
