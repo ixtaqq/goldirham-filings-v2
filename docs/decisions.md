@@ -2,6 +2,18 @@
 
 Newest first. Unless an entry says otherwise, search numbers come from the 39 questions in v1's set whose accepted quotes are all in the 11 saved filings. The same questions were used for tuning, so expect lower numbers on new ones.
 
+## 2026-12-24: What the README may say about the first version
+
+The README compares search with the first version of this project, which isn't public, so here is where the numbers come from. Both versions searched the same 96 filings on 2026-12-23. Of 59 practice questions, 18 ask for the "latest" filing, which has changed since they were written, so both were scored on the other 41.
+
+| | First version | This version |
+| --- | --- | --- |
+| Searches by | words and meaning | words only |
+| Recall@10 / MRR, usual settings | 0.764 / 0.497 | 0.850 / 0.573 |
+| Recall@10 / MRR, with its best setting | 0.776 / 0.525 | the same |
+
+The README gives the first version's better score. Later that day this version stopped searching for words that only ask, which raised its MRR to 0.596 on these questions. Answers aren't compared, because this version's haven't been measured and its release test uses other questions.
+
 ## 2026-12-24: Understand more plain questions, but still only plain ones
 
 A question is plain only when every word in it is explained. More words now are:
