@@ -38,7 +38,7 @@ All filters are optional, so a query alone works as before.
 Nobody files a 10-Q for the last quarter of a year. So in December 2026 "What changed in Broadcom's risk factors since last quarter?" compared two 10-Qs and left out the 10-K filed that month.
 
 - When a company's newest filing is a 10-K, text and balances such as inventory are now compared between it and the 10-Q before it.
-- Amounts over a period, such as revenue, still compare the two newest 10-Qs. A year can't be compared with a quarter, and a 10-K gives no separate figure for the last quarter.
+- Amounts over a period, such as revenue, still compare the two newest 10-Qs. So do everyday names for them, such as sales and profit. A year can't be compared with a quarter, and a 10-K gives no separate figure for the last quarter.
 - Either way, the answer says which it did.
 - A question that names 10-Qs still compares 10-Qs.
 
@@ -72,6 +72,8 @@ Code refuses unless both numbers:
 It also refuses limits ("over 5,000"), forecasts, numbers that are changes already, a claim that has the direction wrong, and changes of five times or more. KLA's ten-for-one share split would otherwise read as a 900% rise.
 
 **How the rules were tested:** every sentence in each filing against every sentence in the company's next filing and the one a year later, for all 96 filings, with the claim worded as leniently as possible. The first version accepted 6,090 pairs, many of them wrong, such as note numbers. The final one accepts about 650, nearly all the same sentence with a new number. All accepted pairs whose wording differs were read. About 5 of the 65 or so compare different things, such as two separate losses. In real use the claim must also name what is counted, in words both sentences contain.
+
+**Changed after review:** euros are no longer set against dollars. A count of things sold, hired or bought must say what time it covers, because a 10-K's year against a 10-Q's quarter gave a false fall of 70%. Staff and customers can still be compared, because a company has that many on a day. "May 31" was read as "may", which refused good sentences from Micron, Broadcom and NVIDIA. Letting them in also let in Broadcom's "two fiscal quarters" against "three fiscal quarters", so lengths counted in quarters are now read. The same test over all 96 filings accepted 648 pairs before and 699 after: 58 came and 7 went. The 10 new pairs whose wording differs were read. Nine compare the same thing, and one sets notes "repaid and redeemed" against notes "redeemed". Of the 7 lost pairs, 3 were wrong: they set Microsoft's six-month "12 points from our AI services" against a quarter or nine months. The other 4 were right and are now refused, which is the safer mistake.
 
 **Not measured:** how often the free models use it. The day's free allowance was spent, so no model has seen the new prompt (`answer.v3`) yet.
 
