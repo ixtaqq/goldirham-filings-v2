@@ -280,6 +280,34 @@ test("an answer says when it compares a new annual report with the quarter befor
   await expect(page.locator(".asked")).toContainText(note);
 });
 
+test("a shared link has a title, a sentence and a picture", async ({ page, request }) => {
+  await page.goto("/coverage");
+  const said = (name: string) =>
+    page.locator(`meta[property="${name}"], meta[name="${name}"]`).getAttribute("content");
+  expect(await said("og:title")).toBe("What is covered | Goldirham Filings");
+  expect(await said("og:description")).toContain("the exact words behind every sentence");
+  expect(await said("twitter:card")).toBe("summary_large_image");
+  expect(await said("og:image:alt")).toContain("Every answer shows its proof");
+  const picture = new URL((await said("og:image"))!);
+  expect(picture.origin).toBe("https://goldirham-filings.vercel.app");
+  const sent = await request.get(picture.pathname + picture.search);
+  expect(sent.headers()["content-type"]).toBe("image/png");
+  const bytes = await sent.body();
+  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
+});
+
+test("search engines are asked to skip filing text, and link previews aren't", async ({
+  request,
+}) => {
+  const rules = await (await request.get("/robots.txt")).text();
+  const [everyone, previews] = rules.split("User-Agent: facebookexternalhit");
+  expect(everyone).toContain("User-Agent: *");
+  expect(everyone).toContain("Disallow: /evidence");
+  // Without a company chosen it still compares two filings, so the plain address counts too.
+  expect(everyone).toMatch(/^Disallow: \/compare$/m);
+  expect(previews).not.toContain("Disallow: /evidence");
+});
+
 test("filing text is shown as text, never run as HTML", async ({ page }) => {
   await reply(page, {
     claims: [{ text: "<img src=x onerror=alert(1)>", quotes: [], facts: [], computed: false }],
