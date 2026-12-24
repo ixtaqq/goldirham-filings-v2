@@ -129,6 +129,7 @@ def after_a_year_end(two_quarters):
     "What changed in NVIDIA's risk factors since last quarter?",
     "What changed at NVIDIA since the last quarter?",
     "How did NVIDIA's inventory change since last quarter?",
+    "How did NVIDIA's goodwill change since last quarter?",
 ])  # fmt: skip
 def test_since_last_quarter_includes_a_new_annual_report(after_a_year_end, question):
     scope = resolve(question, after_a_year_end)
@@ -141,8 +142,11 @@ def test_since_last_quarter_includes_a_new_annual_report(after_a_year_end, quest
     )
 
 
-def test_a_year_is_never_compared_with_a_quarter(after_a_year_end):
-    scope = resolve("How did NVIDIA's revenue change since last quarter?", after_a_year_end)
+@pytest.mark.parametrize("figure", [
+    "revenue", "sales", "profit", "net loss", "interest expense", "inventory and sales",
+])  # fmt: skip
+def test_a_year_is_never_compared_with_a_quarter(after_a_year_end, figure):
+    scope = resolve(f"How did NVIDIA's {figure} change since last quarter?", after_a_year_end)
     assert [(f.form, str(f.period_end)) for f in scope.filings] == [
         ("10-Q", "2026-04-26"), ("10-Q", "2026-07-26"),
     ]  # fmt: skip
