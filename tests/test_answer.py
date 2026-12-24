@@ -22,6 +22,9 @@ def claim(text, passage="P1", quote=QUOTE, facts=()):
     return {"text": text, "fact_ids": list(facts), "evidence": evidence}
 
 
+UNPROVED = claim("Both filings describe the same risks.", quote=None)
+
+
 @pytest.fixture
 def cited(conn, make_gateway, provider):
     """Which passage number holds the quote, found with a throwaway run."""
@@ -206,6 +209,39 @@ def test_a_comparison_without_a_model_still_shows_what_changed(conn, make_gatewa
     assert "46 paragraphs were reworded, 17 are new" in result.message
     assert " 1 are " not in result.message
     assert result.resets_at is not None
+
+
+@pytest.mark.parametrize("second", [[UNPROVED], []], ids=["sent again", "dropped"])
+def test_a_comparison_whose_summary_is_rejected_still_shows_what_changed(
+    conn, make_gateway, provider, second
+):
+    provider.replies = [draft(UNPROVED), draft(*second)]
+    result = answer(conn, make_gateway(), "What changed in Microsoft's risk factors since last"
+                    " year?")  # fmt: skip
+    assert (result.status, result.claims, result.chat_calls) == ("changes", [], 2)
+    assert result.message.startswith("The AI model's summary didn't pass our checks")
+    assert "46 paragraphs were reworded, 17 are new" in result.message
+    assert result.closest
+    assert result.model == "openrouter:particle-ai/particle-1:free"
+
+
+def test_a_rejected_answer_does_not_blame_the_filings(conn, make_gateway, provider):
+    provider.replies = [draft(UNPROVED), draft(UNPROVED)]
+    refused = answer(conn, make_gateway(), ASK, use_cache=False)
+    assert (refused.status, refused.removed, refused.claims) == ("declined", 1, [])
+    assert refused.message.startswith("The AI model's answer didn't pass our checks")
+    # Sent back once, the model agreed that nothing supports it.
+    provider.replies = [draft(UNPROVED), draft()]
+    dropped = answer(conn, make_gateway(), ASK, use_cache=False)
+    assert (dropped.status, dropped.removed) == ("declined", 0)
+    assert dropped.message.startswith("The filings in scope don't answer this")
+
+
+def test_a_comparison_the_model_finds_nothing_for_is_still_declined(conn, make_gateway, provider):
+    provider.replies = [draft(not_found=["Anything about dividends"])]
+    result = answer(conn, make_gateway(), "What changed in Microsoft's risk factors since last"
+                    " year?")  # fmt: skip
+    assert (result.status, result.not_found) == ("declined", ["Anything about dividends"])
 
 
 def test_the_website_role_can_answer_but_not_change_filings(conn, make_gateway, provider, cited):

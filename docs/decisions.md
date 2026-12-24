@@ -91,6 +91,12 @@ Cloudflare's free `bge-m3` turned all 15,190 passages into vectors within one da
 - One search by meaning takes 1 to 62 ms inside the database, so there is no need for a vector index.
 - Without Cloudflare's key, or once its day is used up, search uses words only, as before.
 
+## 2026-12-24: A rejected summary doesn't mean the filings are silent
+
+Asked how Micron's customer risk changed between two filings, the model wrote five true sentences without a quote, twice. The checks refused all five, which is right. But the reader was told "The filings in scope don't answer this", which was wrong: code had already found 43 reworded paragraphs and 4 new ones.
+
+When every sentence of such a comparison is refused, the reader now gets that list of changes, and is told that the summary failed. For any other question the reader is told that the model's answer failed our checks, next to the closest passages. If the model itself finds nothing, the answer is still "The filings don't answer this". A rejected summary keeps its model's name in the scores and counts as a missed answer, so this can't make a score look better.
+
 ## 2026-12-23: Stop using NVIDIA's free models
 
 NVIDIA's terms for its free models allow trials, not a public site, and let it train on what it receives. They were first in line for answers and the only ones set up for search by meaning. The owner chose to replace them.

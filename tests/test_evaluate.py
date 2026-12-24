@@ -96,6 +96,18 @@ def test_a_run_stops_without_a_model_and_resumes_without_asking_twice(conn, make
     ]  # fmt: skip
 
 
+def test_a_rejected_comparison_counts_against_the_score(conn, make_gateway, provider, tmp_path):
+    unproved = {"text": "Both filings describe the same risks.", "fact_ids": [], "evidence": []}
+    reply = {"action": "answer", "requests": [], "claims": [unproved], "not_found": []}
+    provider.replies = [reply, reply]
+    asked, path = [question("comparison-1", CHANGED, type="comparison")], tmp_path / "run.jsonl"
+    assert ev.run_answers(conn, make_gateway(), asked, path, None, lambda _: None)
+    rows = ev.load_run(path)
+    assert [row.result.status for row in rows] == ["changes"]
+    score = ev.score_answers(conn, rows, asked)
+    assert (score.wrongly_declined.hits, score.both_sides.hits, score.chat_calls) == (1, 0, 2)
+
+
 def test_a_figure_for_the_wrong_period_or_length_is_reported(conn, make_gateway):
     result = answer(conn, make_gateway(), FIGURE)
     row = ev.RunRow(id="q", type="figure", answerable=True, result=result, raw_replies=[])
