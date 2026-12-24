@@ -18,10 +18,11 @@ These need no AI model, so they always work the same way:
 | --- | --- |
 | What was AWS revenue in the quarter ended September 30, 2026? | The figure Amazon reported, with a link to the filing |
 | How much did NVIDIA's Data Center revenue grow in the quarter ended July 26, 2026? | Both figures and the change |
-| What changed in Micron's risk factors since last year? | Every reworded, new and removed paragraph, the biggest first |
 | What was Intel's revenue for the quarter ended March 31, 2027? | That it holds no such filing, and which one is the newest |
 
-Other questions, such as why something changed, use free AI models on OpenRouter, with Groq's free plan as an optional second provider. The free plans allow only a few AI answers a day, shared by all visitors, and the models are sometimes busy. The site says so when that happens.
+The [Compare page](https://goldirham-filings.vercel.app/compare) needs no AI either. It shows every reworded, new and removed paragraph between two filings, the biggest first.
+
+Other questions, such as "What changed in Micron's risk factors since last year?", use free AI models on OpenRouter, with Groq's free plan as an optional second provider. The free plans allow only a few AI answers a day, shared by all visitors, and the models are sometimes busy. The site says so when that happens, and for a question like this one it shows the list of changes instead.
 
 | Compare two filings | Read the words in the filing |
 | --- | --- |
