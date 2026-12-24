@@ -25,3 +25,5 @@ The first release. It comes before the release test of AI answers, so treat thos
 - A question about AWS or Azure was answered with all of Amazon's or Microsoft's revenue.
 - Intel's reports were kept in one piece, so a quote could only be traced to the whole report. They are now split into sections.
 - A question typed before the page had loaded was lost.
+- The site said the filings don't answer a question when the AI model's answer had only failed the checks.
+- The Claude tools gave net income for "gross profit" and "operating profit", and revenue for "cost of sales". A name they don't know now gets the list of names.
