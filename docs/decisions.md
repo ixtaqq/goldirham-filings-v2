@@ -7,7 +7,7 @@ Newest first. Unless an entry says otherwise, search numbers come from the 39 qu
 Nobody files a 10-Q for the last quarter of a year. So in December 2026 "What changed in Broadcom's risk factors since last quarter?" compared two 10-Qs and left out the 10-K filed that month.
 
 - When a company's newest filing is a 10-K, text and balances such as inventory are now compared between it and the 10-Q before it.
-- Amounts over a period, such as revenue, still compare the two newest 10-Qs. A year can't be compared with a quarter, and a 10-K gives no separate figure for the last quarter.
+- Amounts over a period, such as revenue, still compare the two newest 10-Qs. So do everyday names for them, such as sales and profit. A year can't be compared with a quarter, and a 10-K gives no separate figure for the last quarter.
 - Either way, the answer says which it did.
 - A question that names 10-Qs still compares 10-Qs.
 
