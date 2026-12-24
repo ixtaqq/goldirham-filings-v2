@@ -72,6 +72,7 @@ def test_every_name_a_figure_goes_by_finds_that_figure(name):
     ("operating profit", "operating income"),
     ("cost of sales", "cost of revenue"),
     ("Net income (loss)", "net income"),
+    ("Operating income (loss)", "operating income"),
     ("net loss", "net income"),
     ("Provision for income taxes", "income tax expense"),
     ("GAAP diluted EPS", "diluted earnings per share"),
@@ -88,7 +89,9 @@ def test_other_words_for_a_figure_are_understood(name, concept):
     "profit margin", "gross profit margin", "sales tax", "deferred revenue", "revenue growth",
     "increase in revenue", "revenue per employee", "inventory turnover", "net income per share",
     "non-GAAP net income", "goodwill impairment", "deferred income taxes", "AWS revenue",
-    "earnings per share (basic and diluted)", "sales and revenue tax",
+    "earnings per share (basic and diluted)", "sales and revenue tax", "revenue loss",
+    "goodwill loss", "inventory provision", "diluted revenue", "revenue expense",
+    "income tax loss",
 ])  # fmt: skip
 def test_a_name_with_words_left_over_is_not_the_nearest_figure(name):
     assert _concept(name) is None

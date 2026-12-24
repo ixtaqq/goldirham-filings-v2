@@ -179,8 +179,15 @@ def get_financial_fact(
         return FactResult(facts=[fin.view(f) for f in found], note=note)
 
 
-# Words beside a figure's name that don't make it another figure.
-BESIDE = re.compile(r"\b(?:gaap|diluted|loss(?:es)?|provision|expenses?|amount|value)\b", re.I)
+# Words that may stand beside a figure's name, and which figures each one leaves the same:
+# "net income (loss)" is net income, but "revenue loss" isn't revenue.
+BESIDE = (
+    (r"gaap|amount|value", r""),
+    (r"loss(?:es)?", r"^(?:net|operating) income$|earnings per share"),
+    (r"expenses?", r"expense"),
+    (r"provision", r"^income tax expense$"),
+    (r"diluted", r"^diluted"),
+)
 
 
 def _concept(name: str) -> str | None:
@@ -194,7 +201,11 @@ def _concept(name: str) -> str | None:
     if not fits or GROWTH.search(name):
         return None
     concept = max(fits, key=lambda fit: fit[0])[1]
-    return None if BESIDE.sub(" ", unexplained(name, concept)).strip() else concept
+    left = unexplained(name, concept)
+    for word, figures in BESIDE:
+        if re.search(figures, concept):
+            left = re.sub(rf"\b(?:{word})\b", " ", left, flags=re.I)
+    return None if left.strip() else concept
 
 
 def _reported(
