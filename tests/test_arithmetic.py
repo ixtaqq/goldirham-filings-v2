@@ -152,8 +152,24 @@ def test_it_is_worked_out_in_the_filings_own_unit(old, new, claim, earlier, late
      "The $15 million change in purchases was in the quarter.",
      "$10 million", "$15 million", "a change or an older figure"),
     # KLA's shares were split ten for one
-    ("Purchases covered 130,627,521 shares.", "Purchases covered 1,306,546,783 shares.",
+    ("Purchases covered 130,627,521 shares in the quarter.",
+     "Purchases covered 1,306,546,783 shares in the quarter.",
      "130,627,521", "1,306,546,783", "too far apart"),
+    # euros against dollars
+    ("Purchases were €10 million in the quarter.",
+     "Purchases were $12 million in the quarter.",
+     "€10 million", "$12 million", "same unit"),
+    # six months against nine, counted in quarters
+    ("Purchases in the two fiscal quarters ended September 30, 2025 were $10 million.",
+     "Purchases in the three fiscal quarters ended September 30, 2026 were $15 million.",
+     "$10 million", "$15 million", "same length of time"),
+    # how many were sold depends on how long the time was, and nobody says
+    ("Purchases covered 40,000 systems.", "Purchases covered 12,000 systems.",
+     "40,000", "12,000", "what length of time"),
+    ("Purchases brought in 400 hired employees.", "Purchases brought in 200 hired employees.",
+     "400", "200", "what length of time"),
+    ("Purchases covered 40,000 systems for 300 customers.",
+     "Purchases covered 12,000 systems for 200 customers.", "40,000", "12,000", "more than one"),
     ("Purchases may reach $10 million in the quarter.",
      "Purchases may reach $15 million in the quarter.", "$10 million", "$15 million", "may happen"),
     ("Purchases were over $10 million in the quarter.",
@@ -173,6 +189,63 @@ def test_it_is_worked_out_in_the_filings_own_unit(old, new, claim, earlier, late
 ])  # fmt: skip
 def test_two_numbers_that_do_not_belong_together_are_refused(old, new, earlier, later, problem):
     assert problem in work(old, new, "Purchases: {{D1}}.", earlier, later)
+
+
+def test_a_year_of_sales_is_never_set_against_a_quarter():
+    old, new = "We sold 40,000 systems.", "We sold 12,000 systems."
+    annual = {"form": "10-K", "period": "FY"}
+    assert "same length of time" in work(
+        old, "We sold 12,000 systems in the quarter.", "Systems sold: {{D1}}.", "40,000", "12,000",
+        **annual,
+    )  # fmt: skip
+    assert "what length of time" in work(
+        old, new, "Systems sold: {{D1}}.", "40,000", "12,000", **annual
+    )
+
+
+def test_staff_can_be_compared_between_a_year_and_a_quarter():
+    old, new = "We had 40,000 full-time employees.", "We had 42,000 full-time employees."
+    assert work(
+        old, new, "Full-time employees: {{D1}}.", "40,000", "42,000", form="10-K", period="FY"
+    ) == "+2,000 (+5.0%)"  # fmt: skip
+
+
+def test_the_month_of_may_is_not_a_maybe():
+    old = "At May 25, 2025, unpaid grants were $10 million."
+    new = "At May 31, 2026, unpaid grants were $12 million."
+    a = passage(old, "2025-05-25", year=2025, period="Q3")
+    b = passage(new, "2026-05-31", year=2026, period="Q3")
+    checked = check(
+        Claim("Unpaid grants: {{D1}}.", (Quote("P9", old), Quote("P2", new)), (),
+              (("$10 million", "$12 million"),)), evidence(a, b),
+    )  # fmt: skip
+    assert checked.problems == ()
+    assert checked.worked["D1"].shown(signed=True) == "about +$2 million (about +20%)"
+
+
+def test_broadcoms_two_quarters_are_not_set_against_its_three():
+    said = (
+        "The amount of revenue recognized during the {} fiscal quarters ended {} that was included"
+        " in the contract liabilities balance as of November 2, 2025 was ${} million."
+    )
+    old, new = (
+        said.format("two", "May 3, 2026", "6,445"),
+        said.format("three", "August 2, 2026", "8,309"),
+    )
+    a = passage(old, "2026-05-03", year=2026, period="Q2")
+    b = passage(new, "2026-08-02", year=2026, period="Q3")
+    claim = Claim("Revenue recognized from contract liabilities: {{D1}}.",
+                  (Quote("P9", old), Quote("P2", new)), (),
+                  (("$6,445 million", "$8,309 million"),))  # fmt: skip
+    assert "what length of time" in check(claim, evidence(a, b)).problems[0]
+
+
+def test_euros_in_a_filing_are_not_retold_as_dollars():
+    text = "Unpaid grants were €10 million in the quarter."
+    held = evidence(passage(text, "2025-09-30"), passage(text, "2026-09-30"))
+    for shown, right in (("€10 million", True), ("10 million", True), ("$10 million", False)):
+        claim = Claim(f"Unpaid grants were {shown} in the quarter.", (Quote("P2", text),), ())
+        assert any("isn't in the quote" in p for p in check(claim, held).problems) != right, shown
 
 
 def test_two_companies_are_never_subtracted():
