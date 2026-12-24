@@ -342,6 +342,12 @@ def answer_events(
         # The summary failed, not the filings: code did find what changed.
         status = "changes"
         message = f"The AI model's summary didn't pass our checks, so it isn't shown. {_told(link)}"
+    elif failed:
+        status = "declined"
+        message = (
+            "The AI model's answer didn't pass our checks, so it isn't shown. These passages are"
+            " the closest."
+        )
     else:
         status = "declined"
         message = "The filings in scope don't answer this. These passages are the closest."

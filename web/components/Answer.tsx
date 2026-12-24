@@ -30,7 +30,8 @@ export function Answer({ result, canConnect, example = false, companies, onAsk }
   const firstWithProof = result.claims.findIndex(hasProof);
   const [open, setOpen] = useState<number | null>(firstWithProof < 0 ? null : firstWithProof);
   const held = useRef<{ button: Element; top: number } | null>(null);
-  const heading = HEADINGS[result.status];
+  const refused = result.status === "declined" && result.removed > 0;
+  const heading = refused ? "The AI model's answer failed our checks" : HEADINGS[result.status];
   const answered = result.claims.length > 0;
 
   // On a phone, opening one page closes the one above it. Scroll by the difference, so the
@@ -126,13 +127,14 @@ export function Answer({ result, canConnect, example = false, companies, onAsk }
           {result.search_mode === "keyword" && (
             <p>Keyword search only, so other wordings may be missed.</p>
           )}
-          {result.model && result.status !== "changes" ? (
+          {answered && result.model && (
             <p>
               Written by {result.model.replace(/\b(openrouter|groq):/g, "").replaceAll(":free", "")},
               with every quote and number checked by code.
             </p>
-          ) : (
-            answered && <p>Taken straight from reported figures, with no AI model.</p>
+          )}
+          {answered && !result.model && (
+            <p>Taken straight from reported figures, with no AI model.</p>
           )}
           <p>Not investment advice.</p>
         </div>

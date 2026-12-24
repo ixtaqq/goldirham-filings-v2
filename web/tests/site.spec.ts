@@ -93,6 +93,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       [{ claims: [claim(prose, "A sentence.", prose.text.slice(0, 80))], not_found: ["A gap"], status: "partial" }, "Partly answered"],
       [{ status: "declined", message: "Not there.", closest: passages.slice(0, 2) }, "The filings don't answer this"],
       [{ status: "changes", message: "Didn't pass.", closest: passages.slice(0, 2), model: "openrouter:particle-ai/particle-1:free", removed: 2 }, "What changed, without an AI summary"],
+      [{ status: "declined", message: "Not shown.", closest: passages.slice(0, 2), model: "openrouter:particle-ai/particle-1:free", removed: 2 }, "The AI model's answer failed our checks"],
       [{ status: "needs_company" }, "Which company?"],
       [{ status: "quota", message: "Used up.", resets_at: "2026-12-24T00:00:00Z" }, "New answers start again at"],
       [{ status: "unavailable", message: "Nothing answered." }, "The AI models aren't responding"],

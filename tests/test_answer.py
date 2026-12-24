@@ -225,6 +225,18 @@ def test_a_comparison_whose_summary_is_rejected_still_shows_what_changed(
     assert result.model == "openrouter:particle-ai/particle-1:free"
 
 
+def test_a_rejected_answer_does_not_blame_the_filings(conn, make_gateway, provider):
+    provider.replies = [draft(UNPROVED), draft(UNPROVED)]
+    refused = answer(conn, make_gateway(), ASK, use_cache=False)
+    assert (refused.status, refused.removed, refused.claims) == ("declined", 1, [])
+    assert refused.message.startswith("The AI model's answer didn't pass our checks")
+    # Sent back once, the model agreed that nothing supports it.
+    provider.replies = [draft(UNPROVED), draft()]
+    dropped = answer(conn, make_gateway(), ASK, use_cache=False)
+    assert (dropped.status, dropped.removed) == ("declined", 0)
+    assert dropped.message.startswith("The filings in scope don't answer this")
+
+
 def test_a_comparison_the_model_finds_nothing_for_is_still_declined(conn, make_gateway, provider):
     provider.replies = [draft(not_found=["Anything about dividends"])]
     result = answer(conn, make_gateway(), "What changed in Microsoft's risk factors since last"
