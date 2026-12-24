@@ -305,6 +305,7 @@ def answer_events(
         evidence = _evidence(conn, scope, bundle)
         kept, failed, absent = _split(draft, evidence)
         half = bool(kept) and not covers_both_sides(kept, evidence)
+        rejected = bool(failed)
         if (failed or half) and writer.calls < MAX_CHAT_CALLS:
             try:
                 fixed = writer.repair(failed, half)
@@ -337,6 +338,10 @@ def answer_events(
     if claims:
         status: Status = "partial" if missing or failed else "answered"
         message = ""
+    elif link and rejected:
+        # The summary failed, not the filings: code did find what changed.
+        status = "changes"
+        message = f"The AI model's summary didn't pass our checks, so it isn't shown. {_told(link)}"
     else:
         status = "declined"
         message = "The filings in scope don't answer this. These passages are the closest."
@@ -353,14 +358,20 @@ def answer_events(
 
 def _changes_only(base: AnswerResult, link: ComparisonLink, error: FilingsError) -> AnswerResult:
     """Code has already found every change, so a missing model only costs the summary."""
-    reworded = "paragraph was" if link.edited == 1 else "paragraphs were"
-    added, removed = ("is" if n == 1 else "are" for n in (link.added, link.removed))
     return base.model_copy(update={
         "status": "changes",
         "resets_at": error.resets_at if isinstance(error, QuotaSpent) else None,
-        "message": f"In {link.section}, {link.edited} {reworded} reworded, {link.added} {added}"
-        f" new and {link.removed} {removed} gone. The biggest changes come first.",
+        "message": _told(link),
     })  # fmt: skip
+
+
+def _told(link: ComparisonLink) -> str:
+    reworded = "paragraph was" if link.edited == 1 else "paragraphs were"
+    added, removed = ("is" if n == 1 else "are" for n in (link.added, link.removed))
+    return (
+        f"In {link.section}, {link.edited} {reworded} reworded, {link.added} {added} new and"
+        f" {link.removed} {removed} gone. The biggest changes come first."
+    )
 
 
 class _Writer:

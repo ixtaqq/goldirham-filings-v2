@@ -126,7 +126,7 @@ export function Answer({ result, canConnect, example = false, companies, onAsk }
           {result.search_mode === "keyword" && (
             <p>Keyword search only, so other wordings may be missed.</p>
           )}
-          {result.model ? (
+          {result.model && result.status !== "changes" ? (
             <p>
               Written by {result.model.replace(/\b(openrouter|groq):/g, "").replaceAll(":free", "")},
               with every quote and number checked by code.

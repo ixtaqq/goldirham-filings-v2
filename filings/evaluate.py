@@ -235,8 +235,10 @@ def run_answers(
             )  # fmt: skip
         except QuotaSpent:
             result = None
-        # "changes" is a comparison that no model got to summarize, so it isn't an answer either.
-        if result is None or result.status in ("quota", "unavailable", "changes"):
+        # "changes" without a model is a comparison that none got to summarize, so it isn't an
+        # answer either. With a model, its summary was rejected, and the score must show that.
+        unasked = result is not None and result.status == "changes" and result.model is None
+        if result is None or unasked or result.status in ("quota", "unavailable"):
             why = result.message if result else "The daily allowance is used up."
             say(f"Stopped at {question.id}: {why} Run again to resume.")
             return False
