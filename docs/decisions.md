@@ -91,6 +91,12 @@ Cloudflare's free `bge-m3` turned all 15,190 passages into vectors within one da
 - One search by meaning takes 1 to 62 ms inside the database, so there is no need for a vector index.
 - Without Cloudflare's key, or once its day is used up, search uses words only, as before.
 
+## 2026-12-24: The Claude tool gives the figure that was named, or none
+
+`get_financial_fact` took the first name it recognized inside the words it was given. Since "profit" and "sales" were added, it answered "gross profit" and "operating profit" with net income, and "cost of sales" with revenue. The website was never affected, because it tries the names filings use first. Every figure now has a test that its own name finds it.
+
+The longest name that fits now wins, and a name with words left over finds nothing. So "profit margin", "deferred revenue" and "AWS revenue" get the list of valid names, not the nearest figure. That refuses a few harmless wordings, such as "accounts receivable, net", and Claude can ask again with a name from the list.
+
 ## 2026-12-24: A rejected summary doesn't mean the filings are silent
 
 Asked how Micron's customer risk changed between two filings, the model wrote five true sentences without a quote, twice. The checks refused all five, which is right. But the reader was told "The filings in scope don't answer this", which was wrong: code had already found 43 reworded paragraphs and 4 new ones.

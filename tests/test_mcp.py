@@ -5,7 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 from mcp import Client
 
-from filings.mcp_server import mcp
+from filings import facts as fin
+from filings.mcp_server import _concept, mcp
 
 QUOTE = "Data Center revenue was $89.0 billion, up 117% from a year ago"
 
@@ -60,6 +61,64 @@ def test_figures_can_be_cited_and_a_wrong_length_is_caught():
              "facts": [fact]}  # fmt: skip
     checked = call("check_answer", claims=[claim]).structured_content
     assert "covers nine months" in checked["claims"][0]["problems"][0]
+
+
+@pytest.mark.parametrize("name", list(fin.CONCEPTS))
+def test_every_name_a_figure_goes_by_finds_that_figure(name):
+    assert _concept(name) == _concept(f"Total {name}") == name
+
+
+@pytest.mark.parametrize(("name", "concept"), [
+    ("operating profit", "operating income"),
+    ("cost of sales", "cost of revenue"),
+    ("Net income (loss)", "net income"),
+    ("Operating income (loss)", "operating income"),
+    ("net loss", "net income"),
+    ("Provision for income taxes", "income tax expense"),
+    ("GAAP diluted EPS", "diluted earnings per share"),
+    ("Earnings per share (diluted)", "diluted earnings per share"),
+    ("NVIDIA quarterly sales", "revenue"),
+    ("R&D spending", "research and development expense"),
+    ("Capex", "capital expenditures"),
+])  # fmt: skip
+def test_other_words_for_a_figure_are_understood(name, concept):
+    assert _concept(name) == concept
+
+
+@pytest.mark.parametrize("name", [
+    "profit margin", "gross profit margin", "sales tax", "deferred revenue", "revenue growth",
+    "increase in revenue", "revenue per employee", "inventory turnover", "net income per share",
+    "non-GAAP net income", "goodwill impairment", "deferred income taxes", "AWS revenue",
+    "earnings per share (basic and diluted)", "sales and revenue tax", "revenue loss",
+    "goodwill loss", "inventory provision", "diluted revenue", "revenue expense",
+    "income tax loss",
+])  # fmt: skip
+def test_a_name_with_words_left_over_is_not_the_nearest_figure(name):
+    assert _concept(name) is None
+
+
+def test_a_reported_total_is_not_worked_out_a_second_time(conn):
+    ends = conn.execute(
+        "SELECT c.ticker, f.period_end FROM facts f JOIN companies c USING (cik)"
+        " WHERE f.concept = 'CashCashEquivalentsAndShortTermInvestments' AND f.period_end IN"
+        " (SELECT period_end FROM filings WHERE cik = c.cik) GROUP BY 1, 2"
+    ).fetchall()
+    conn.rollback()  # the local test database serves one transaction at a time
+    assert ends
+    for ticker, end in ends:
+        found = call("get_financial_fact", ticker=ticker, name="cash and short-term investments",
+                     period_end=str(end)).structured_content  # fmt: skip
+        assert [f["calculated"] for f in found["facts"]] == [""], (ticker, end)
+
+
+def test_a_part_nobody_reports_fails_that_claim_only():
+    fact = {"ticker": "AMAT", "name": "revenue", "period_end": "2026-07-26", "length": "quarter"}
+    good = {"text": "Applied Materials' revenue was $9,115 million.", "facts": [fact]}
+    bad = {"text": "Applied Materials' Rocket revenue was $5 million.",
+           "facts": [{**fact, "part": "Rockets"}]}  # fmt: skip
+    checked = call("check_answer", claims=[bad, good]).structured_content
+    assert [c["passed"] for c in checked["claims"]] == [False, True]
+    assert "gives no figures for 'Rockets'" in checked["claims"][0]["problems"][0]
 
 
 def test_a_missing_fourth_quarter_says_what_is_reported():

@@ -1,5 +1,6 @@
 """The remote MCP server: six read-only tools, none of which calls a chat model."""
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
@@ -23,7 +24,7 @@ from filings.embed import QueryEmbedder
 from filings.errors import FilingsError
 from filings.facts import FactView, Length
 from filings.parts import find_part, load_parts
-from filings.resolve import Scope, resolve
+from filings.resolve import GROWTH, Scope, resolve, unexplained
 from filings.search import Passage, SearchResult, load_filings
 from filings.verify import Claim, Evidence, Quote, check
 
@@ -147,7 +148,10 @@ def get_financial_fact(
         raise ToolError(f"{ticker} isn't covered. Covered tickers: {', '.join(BY_TICKER)}.")
     concept = _concept(name)
     if concept is None:
-        raise ToolError(f"Use one of these names: {', '.join(fin.CONCEPTS)}.")
+        raise ToolError(
+            f"Use one of these names: {', '.join(fin.CONCEPTS)}. A segment or product goes in"
+            " `part`."
+        )
     with _session() as conn:
         if period_end is None:
             newest = [f for f in load_filings(conn) if f.ticker == company.ticker]
@@ -156,7 +160,9 @@ def get_financial_fact(
             period_end = newest[0].period_end
         lines = _reported(conn, company, concept, part, period_end)
         found = [f for held in lines for f in fin.pick(held, concept, period_end, length)]
-        if length in (None, "quarter") and not any(f.length == "quarter" for f in found):
+        if length in (None, "quarter") and not any(
+            f.length in ("quarter", "instant") for f in found
+        ):
             found += [f for h in lines if (f := fin.work_out(h, concept, period_end, "quarter"))]
         whose = f"{concept} for {part}" if part else concept
         note = ""
@@ -173,9 +179,33 @@ def get_financial_fact(
         return FactResult(facts=[fin.view(f) for f in found], note=note)
 
 
+# Words that may stand beside a figure's name, and which figures each one leaves the same:
+# "net income (loss)" is net income, but "revenue loss" isn't revenue.
+BESIDE = (
+    (r"gaap|amount|value", r""),
+    (r"loss(?:es)?", r"^(?:net|operating) income$|earnings per share"),
+    (r"expenses?", r"expense"),
+    (r"provision", r"^income tax expense$"),
+    (r"diluted", r"^diluted"),
+)
+
+
 def _concept(name: str) -> str | None:
-    """The figure asked for. The longer names come first: "sales and marketing" isn't sales."""
-    return fin.name_concept(name, [*fin.PLAIN_WORDS, *fin.CONCEPT_WORDS])
+    """The figure asked for, by the longest name that fits: "gross profit" isn't profit. None
+    when words are left over, because a "profit margin" isn't profit either."""
+    fits = [
+        (len(match[0]), concept)
+        for pattern, concept in (*fin.CONCEPT_WORDS, *fin.PLAIN_WORDS)
+        for match in re.finditer(rf"\b(?:{pattern})(?!\w)", name, re.I)
+    ]
+    if not fits or GROWTH.search(name):
+        return None
+    concept = max(fits, key=lambda fit: fit[0])[1]
+    left = unexplained(name, concept)
+    for word, figures in BESIDE:
+        if re.search(figures, concept):
+            left = re.sub(rf"\b(?:{word})\b", " ", left, flags=re.I)
+    return None if left.strip() else concept
 
 
 def _reported(
@@ -278,7 +308,11 @@ def _check(conn: Conn, claims: list[DraftClaim], scope: Scope) -> dict[str, obje
             concept = _concept(fact.name)
             found: list[fin.Fact] = []
             if company and concept:
-                lines = _reported(conn, company, concept, fact.part, fact.period_end)
+                try:
+                    lines = _reported(conn, company, concept, fact.part, fact.period_end)
+                except ToolError as error:
+                    missing.append(str(error))
+                    continue
                 found = [
                     f for h in lines for f in fin.pick(h, concept, fact.period_end, fact.length)
                 ]
