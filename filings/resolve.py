@@ -11,7 +11,7 @@ from datetime import date, datetime
 from typing import Literal
 
 from filings.companies import BY_TICKER, COMPANIES, GROUPS
-from filings.facts import CONCEPT_WORDS, PLAIN_WORDS, Length, name_concept
+from filings.facts import BALANCES, CONCEPT_WORDS, PLAIN_WORDS, Length, name_concept
 from filings.parse import SAME_TOPIC
 
 Kind = Literal["figure", "text", "comparison", "cross-company"]
@@ -112,6 +112,7 @@ class Scope:
     concept: str | None = None
     length: Length | None = None
     nearest: list[Filing] = field(default_factory=list)
+    note: str = ""  # which filings were chosen, when that isn't what the words suggest
 
     @property
     def accessions(self) -> list[str]:
@@ -295,10 +296,15 @@ def resolve(question: str, filings: Sequence[Filing], concept: str | None = None
 
     chosen: dict[str, Filing] = {}
     unmatched = False
+    # Nobody files a 10-Q for the last quarter of a year. The 10-K takes its place, unless the
+    # question asks for 10-Qs.
+    any_form = since_quarter and refs == [_Ref(form="10-Q", latest=2)] and not FORM.search(question)
     for ref in refs:
         hit = False
         for company_filings in by_company.values():
             matching = [f for f in company_filings if ref.matches(f)]
+            if any_form and [f.form for f in company_filings[:2]] == ["10-K", "10-Q"]:
+                matching = _around_a_year_end(question, scope, company_filings, matching)
             for filing in matching[: ref.latest] if ref.latest else matching:
                 chosen[filing.accession] = filing
                 hit = True
@@ -325,6 +331,25 @@ def resolve(question: str, filings: Sequence[Filing], concept: str | None = None
         newest = [f for f in mine if scope.length != "year" or f.form == "10-K"][:1]
         scope.filings, scope.narrowed = newest, bool(newest)
     return scope
+
+
+def _around_a_year_end(
+    question: str, scope: Scope, mine: list[Filing], quarters: list[Filing]
+) -> list[Filing]:
+    """What "since last quarter" compares when a company's newest filing is its 10-K."""
+    name = BY_TICKER[mine[0].ticker].name
+    owner = f"{name}'" if name.endswith("s") else f"{name}'s"
+    asked = {name_concept(question, [pair]) for pair in (*CONCEPT_WORDS, *PLAIN_WORDS)}
+    if (asked | {scope.concept}) - {None} - BALANCES and not scope.topics:
+        note = (
+            f"{owner} newest report is its 10-K, which gives no separate figure for the last"
+            " quarter of the year. This compares the two quarters before that."
+        )
+    else:
+        note = f"{owner} newest report is its 10-K, so this compares it with the 10-Q before it."
+        quarters = mine[:2]
+    scope.note = f"{scope.note} {note}".strip()
+    return quarters
 
 
 def _not_filed(scope: Scope, mine: list[Filing]) -> Scope:
